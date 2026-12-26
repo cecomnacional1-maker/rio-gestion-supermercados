@@ -4,9 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#103b46" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=7" />
+    <link rel="stylesheet" href="./styles.css?v=8" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -19,14 +19,22 @@
       .alarm-banner{display:none;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;margin-bottom:14px;border-radius:12px;background:#fff4e5;border:1px solid #f0b45a;color:#6e3b00}
       .alarm-banner.show{display:flex}
       .users-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:16px}
+      .logo-rio-img{height:34px;width:auto;max-width:155px;object-fit:contain;display:block}
+      .auth-logo-wrap{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+      .auth-logo-wrap .logo-rio-img{height:44px;max-width:180px}
+      .sidebar-group-label{margin:12px 12px 6px;font-size:11px;font-weight:700;letter-spacing:.06em;opacity:.65;text-transform:uppercase}
+      .format-pills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+      .format-pill{padding:7px 12px;border-radius:999px;border:1px solid #cbd5d8;background:#f7fafa;color:#103b46;font-size:12px;font-weight:600;cursor:pointer}
+      .format-pill.active{background:#103b46;color:#fff;border-color:#103b46}
+      .formats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:14px}
     </style>
   </head>
   <body>
     <div class="auth-overlay" id="authOverlay">
       <form class="auth-card" id="loginForm">
-        <div class="brand" style="margin-bottom:8px">
-          <span class="brand-mark">R</span>
-          <span><strong>RÍO <b>GESTIÓN</b></strong><small>ACCESO CORPORATIVO</small></span>
+        <div class="auth-logo-wrap">
+          <img src="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" alt="Supermercado Río" class="logo-rio-img" />
+          <span><strong>RÍO <b>GESTIÓN</b></strong><small style="display:block;color:#556b72">ACCESO CORPORATIVO</small></span>
         </div>
         <h2>Iniciar sesión</h2>
         <p>Usa tu usuario asignado y contraseña.</p>
@@ -49,7 +57,7 @@
           <span></span><span></span><span></span>
         </button>
         <a class="brand" href="#" aria-label="Río Gestión, inicio">
-          <span class="brand-mark">R</span>
+          <img src="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" alt="Supermercado Río" class="logo-rio-img" />
           <span><strong>RÍO <b>GESTIÓN</b></strong><small>SEGURIDAD · OPERACIONES</small></span>
         </a>
         <div class="topbar-right">
@@ -68,10 +76,19 @@
           <div class="sidebar-heading">MENÚ PRINCIPAL</div>
           <nav>
             <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span> Resumen</button>
+            <button class="nav-link" data-page="registros" data-template="CLI-CNT"><span class="nav-icon">＋</span> Formatos y registros</button>
             <button class="nav-link" data-page="afluencia"><span class="nav-icon">↗</span> Afluencia de clientes</button>
             <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
             <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Reporte de pernocta</button>
-            <button class="nav-link" data-page="registros"><span class="nav-icon">＋</span> Nuevo registro</button>
+
+            <div class="sidebar-group-label">Formatos activos (6)</div>
+            <button class="nav-link" data-page="registros" data-template="HUR-REG"><span class="nav-icon">!</span> Control de hurtos</button>
+            <button class="nav-link" data-page="registros" data-template="CON-REG"><span class="nav-icon">◫</span> Consumos</button>
+            <button class="nav-link" data-page="registros" data-template="ARQ-PMV"><span class="nav-icon">⇄</span> Arqueos y Pago Móvil</button>
+            <button class="nav-link" data-page="registros" data-template="VAL-CTL"><span class="nav-icon">▣</span> Control de valijas</button>
+            <button class="nav-link" data-page="registros" data-template="EGR-CTL"><span class="nav-icon">↗</span> Control final / egreso</button>
+
+            <div class="sidebar-group-label">Gestión y control</div>
             <button class="nav-link" data-page="historial"><span class="nav-icon">▤</span> Historial y exportaciones</button>
             <button class="nav-link" data-page="horarios"><span class="nav-icon">◷</span> Horarios y asistencia</button>
             <button class="nav-link" data-page="usuarios"><span class="nav-icon">♙</span> Usuarios y permisos</button>
@@ -127,6 +144,40 @@
               <div class="panel-heading"><div><h2>Conteo de hoy por tienda</h2><p id="dailyTableCaption">Total del día seleccionado</p></div><button class="text-button" data-go="afluencia">Abrir afluencia →</button></div>
               <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Región</th><th>12:00</th><th>15:00</th><th>18:00</th><th>22:00</th><th>Total del día</th><th>Estado</th></tr></thead><tbody id="dashboardTable"></tbody></table></div>
             </article>
+          </section>
+
+          <section class="page" id="page-registros">
+            <div class="page-heading">
+              <div><p class="eyebrow">FORMULARIOS DINÁMICOS · SUPABASE</p><h1>Formatos y registros</h1><p class="subtitle">Llena los 6 formatos operativos activos (cortes de 12:00 PM opcionales en conteo de clientes; sin muelle).</p></div>
+              <button class="button button-soft" id="refreshTemplatesBtn" type="button">Actualizar plantillas</button>
+            </div>
+            <div class="format-pills" id="formatSelectorPills">
+              <button class="format-pill active" data-code="CLI-CNT" type="button">Conteo clientes</button>
+              <button class="format-pill" data-code="HUR-REG" type="button">Hurtos</button>
+              <button class="format-pill" data-code="CON-REG" type="button">Consumos</button>
+              <button class="format-pill" data-code="ARQ-PMV" type="button">Arqueos y Pago Móvil</button>
+              <button class="format-pill" data-code="VAL-CTL" type="button">Valijas</button>
+              <button class="format-pill" data-code="EGR-CTL" type="button">Control final / egreso</button>
+            </div>
+            <div class="formats-grid">
+              <article class="panel">
+                <div class="panel-heading"><div><h2 id="activeTemplateTitle">Conteo de Clientes (Afluencia)</h2><p id="activeTemplateMeta">Código: CLI-CNT · Categoría: Operaciones</p></div></div>
+                <form id="dynamicFormSubmission">
+                  <label class="field-label">TIENDA<select id="dynStoreSelect" required></select></label>
+                  <div id="dynamicFormFields"></div>
+                  <button class="button button-primary full-width" type="submit" id="saveSubmissionBtn">Guardar registro</button>
+                </form>
+              </article>
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Indicadores por formato (v_form_kpis)</h2><p>Acumulado en Supabase</p></div></div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>Código</th><th>Formato</th><th>Registros</th><th>Tiendas</th><th>Score</th></tr></thead>
+                    <tbody id="formKpisTable"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
           </section>
 
           <section class="page" id="page-afluencia">
@@ -270,13 +321,12 @@
           </section>
 
           <section class="page placeholder-page" id="page-pernocta"><div class="placeholder-icon">⌂</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Reporte de pernocta</h1><p>Pendiente de implementar.</p></section>
-          <section class="page placeholder-page" id="page-registros"><div class="placeholder-icon">＋</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Nuevo registro</h1><p>Pendiente de implementar.</p></section>
           <section class="page placeholder-page" id="page-historial"><div class="placeholder-icon">▤</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Historial y exportaciones</h1><p>Pendiente de implementar.</p></section>
         </main>
       </div>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=7"></script>
+    <script src="./app.js?v=8"></script>
   </body>
 </html>
