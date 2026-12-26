@@ -145,10 +145,15 @@ function filterDailyDashboard() {
   );
   const recoveredTotal = securityEvents.reduce((sum, item) => sum + item.recovered, 0);
   const theftCasesByStore = new Map();
+  const recoveredByStore = new Map();
+  securityEvents.forEach((item) => {
+    recoveredByStore.set(item.store, (recoveredByStore.get(item.store) || 0) + item.recovered);
+  });
   securityEvents.filter((item) => item.type === "theft").forEach((item) => {
     theftCasesByStore.set(item.store, (theftCasesByStore.get(item.store) || 0) + 1);
   });
   const topTheftStore = [...theftCasesByStore.entries()].sort((a, b) => b[1] - a[1])[0];
+  const topRecoveryStore = [...recoveredByStore.entries()].sort((a, b) => b[1] - a[1])[0];
   const periodLabel = `Últimos ${periodDays} días`;
   document.querySelector("#dashRecovered").textContent = usd.format(recoveredTotal);
   document.querySelector("#dashRecoveryPeriod").textContent = periodLabel;
@@ -156,6 +161,8 @@ function filterDailyDashboard() {
   document.querySelector("#dashTheftPeriod").textContent = periodLabel;
   document.querySelector("#dashTopTheftStore").textContent = topTheftStore?.[0] || "Sin casos";
   document.querySelector("#dashTopTheftCount").textContent = topTheftStore ? `${fmt.format(topTheftStore[1])} casos · ${periodLabel.toLowerCase()}` : "No se reportaron casos en el período";
+  document.querySelector("#dashTopRecoveryStore").textContent = topRecoveryStore?.[0] || "Sin recuperaciones";
+  document.querySelector("#dashTopRecoveryAmount").textContent = topRecoveryStore ? `${usd.format(topRecoveryStore[1])} · ${periodLabel.toLowerCase()}` : "No se reportaron recuperaciones en el período";
   document.querySelector("#dashboardTable").innerHTML = records.map(({ store, count, breakdown }) => {
     const status = count === null ? `<span class="state partial"><i></i>Pendiente</span>` :
       breakdown.some((value) => value === null) ? `<span class="state partial"><i></i>Parcial</span>` : `<span class="state"><i></i>Completo</span>`;
