@@ -11,13 +11,19 @@ create table if not exists public.stores (
   region_id bigint not null references public.regions(id) on delete restrict
 );
 
-create type public.app_role as enum (
-  'admin',
-  'coordinator',
-  'supervisor',
-  'operator',
-  'cecom'
-);
+do $$
+begin
+  create type public.app_role as enum (
+    'admin',
+    'coordinator',
+    'supervisor',
+    'operator',
+    'cecom'
+  );
+exception
+  when duplicate_object then null;
+end
+$$;
 
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -95,6 +101,13 @@ alter table public.regions enable row level security;
 alter table public.stores enable row level security;
 alter table public.profiles enable row level security;
 alter table public.schedules enable row level security;
+
+drop policy if exists "profiles_read_access" on public.profiles;
+drop policy if exists "profiles_admin_manage" on public.profiles;
+drop policy if exists "regions_read" on public.regions;
+drop policy if exists "stores_read" on public.stores;
+drop policy if exists "schedules_read" on public.schedules;
+drop policy if exists "schedules_write" on public.schedules;
 
 create policy "profiles_read_access" on public.profiles
 for select using (
