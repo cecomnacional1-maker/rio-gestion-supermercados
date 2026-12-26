@@ -12,6 +12,8 @@ const stores = Object.entries(regions).flatMap(([region, names]) => names.map((n
 const fuelStores = stores.filter(({ name }) => name !== "El Marqués");
 const counts = new Map();
 const localFuelKey = "rio-prototype-fuel-reports";
+const localScheduleKey = "rio-prototype-schedules";
+const attendanceStatuses = ["Pendiente", "Presente", "Tarde", "Ausente", "Permiso"];
 let selectedGroup = "day";
 let toastTimer;
 
@@ -395,6 +397,7 @@ function showPage(name) {
   if (name === "dashboard") filterDailyDashboard();
   if (name === "afluencia") filterAfluencia();
   if (name === "gasoil") renderFuel();
+  if (name === "horarios") renderSchedules();
 }
 
 document.querySelectorAll(".nav-link").forEach((link) => link.addEventListener("click", () => showPage(link.dataset.page)));
@@ -446,13 +449,144 @@ document.querySelector("#fuelForm").addEventListener("submit", (event) => {
   showToast(`Reporte de demostración guardado para ${storeName}. Solo está en este navegador.`);
 });
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character]);
+}
+
+function loadSchedules() {
+  try {
+    const records = JSON.parse(localStorage.getItem(localScheduleKey) || "[]");
+    return Array.isArray(records) ? records : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSchedules(records) {
+  localStorage.setItem(localScheduleKey, JSON.stringify(records));
+}
+
+function timeAsMinutes(value) {
+  const [hours, minutes] = value.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function shiftsOverlap(firstStart, firstEnd, secondStart, secondEnd) {
+  const firstFrom = timeAsMinutes(firstStart);
+  const firstTo = timeAsMinutes(firstEnd) <= firstFrom ? timeAsMinutes(firstEnd) + 1440 : timeAsMinutes(firstEnd);
+  const secondFrom = timeAsMinutes(secondStart);
+  const secondTo = timeAsMinutes(secondEnd) <= secondFrom ? timeAsMinutes(secondEnd) + 1440 : timeAsMinutes(secondEnd);
+  return [-1440, 0, 1440].some((offset) => firstFrom < secondTo + offset && firstTo > secondFrom + offset);
+}
+
+function renderSchedules() {
+  const date = document.querySelector("#scheduleViewDate").value;
+  const region = document.querySelector("#scheduleRegionFilter").value;
+  const storeName = document.querySelector("#scheduleStoreFilter").value;
+  const records = loadSchedules().filter((shift) =>
+    shift.date === date &&
+    (!region || shift.region === region) &&
+    (!storeName || shift.store === storeName)
+  ).sort((a, b) => a.start.localeCompare(b.start));
+  const present = records.filter((shift) => shift.attendance === "Presente").length;
+  const absent = records.filter((shift) => shift.attendance === "Ausente").length;
+  document.querySelector("#schedulePlanned").textContent = fmt.format(records.length);
+  document.querySelector("#schedulePresent").textContent = fmt.format(present);
+  document.querySelector("#scheduleAbsent").textContent = fmt.format(absent);
+  document.querySelector("#scheduleListCaption").textContent = `${parseDate(date).toLocaleDateString("es-VE")} · ${records.length} turnos · asistencia registrada por supervisión`;
+  document.querySelector("#scheduleTable").innerHTML = records.length ? records.map((shift) => {
+    const selectedStore = byName(shift.store);
+    const attendance = attendanceStatuses.includes(shift.attendance) ? shift.attendance : "Pendiente";
+    const options = attendanceStatuses.map((status) =>
+      `<option value="${status}" ${attendance === status ? "selected" : ""}>${status}</option>`
+    ).join("");
+    const updated = shift.attendanceUpdatedAt
+      ? `${shift.attendanceUpdatedBy || "Supervisor de prueba"} · ${new Date(shift.attendanceUpdatedAt).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
+      : "Pendiente";
+    return `<tr><td><strong>${escapeHtml(shift.store)}</strong><br><span class="tiny muted">${escapeHtml(selectedStore?.region || shift.region)}</span></td><td>${escapeHtml(shift.operator)}</td><td>${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</td><td><select class="attendance-select ${attendance.toLowerCase()}" data-attendance-id="${escapeHtml(shift.id)}" aria-label="Asistencia de ${escapeHtml(shift.operator)}">${options}</select></td><td>${escapeHtml(updated)}</td></tr>`;
+  }).join("") : `<tr><td class="schedule-empty" colspan="5">No hay turnos registrados para esta fecha y selección.</td></tr>`;
+}
+
+document.querySelector("#scheduleRegionFilter").addEventListener("change", (event) => {
+  fillStoreOptions(document.querySelector("#scheduleStoreFilter"), event.target.value);
+  renderSchedules();
+});
+document.querySelector("#scheduleStoreFilter").addEventListener("change", renderSchedules);
+document.querySelector("#scheduleViewDate").addEventListener("change", renderSchedules);
+document.querySelector("#scheduleForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const date = document.querySelector("#shiftDate").value;
+  const store = document.querySelector("#shiftStore").value;
+  const operator = document.querySelector("#shiftOperator").value;
+  const start = document.querySelector("#shiftStart").value;
+  const end = document.querySelector("#shiftEnd").value;
+  if (!event.currentTarget.reportValidity()) return;
+  if (start === end) {
+    showToast("La hora de inicio y fin no pueden ser iguales.");
+    return;
+  }
+  const records = loadSchedules();
+  const hasConflict = records.some((shift) =>
+    shift.date === date && shift.operator === operator &&
+    shiftsOverlap(shift.start, shift.end, start, end)
+  );
+  if (hasConflict) {
+    showToast("Esta persona ya tiene un turno que se cruza con ese horario.");
+    return;
+  }
+  const assignedStore = byName(store);
+  records.push({
+    id: crypto.randomUUID(),
+    date,
+    store,
+    region: assignedStore.region,
+    operator,
+    start,
+    end,
+    attendance: "Pendiente",
+    createdAt: new Date().toISOString(),
+    attendanceUpdatedAt: null,
+  });
+  saveSchedules(records);
+  document.querySelector("#scheduleViewDate").value = date;
+  document.querySelector("#scheduleRegionFilter").value = "";
+  fillStoreOptions(document.querySelector("#scheduleStoreFilter"), "");
+  document.querySelector("#scheduleStoreFilter").value = "";
+  document.querySelector("#shiftDate").value = date;
+  document.querySelector("#shiftStart").value = "";
+  document.querySelector("#shiftEnd").value = "";
+  renderSchedules();
+  showToast(`Turno de demostración guardado para ${operator}. Solo está en este navegador.`);
+});
+document.querySelector("#scheduleTable").addEventListener("change", (event) => {
+  const shiftId = event.target.dataset.attendanceId;
+  if (!shiftId) return;
+  const records = loadSchedules();
+  const shift = records.find((item) => item.id === shiftId);
+  if (!shift || !attendanceStatuses.includes(event.target.value)) return;
+  shift.attendance = event.target.value;
+  shift.attendanceUpdatedAt = new Date().toISOString();
+  shift.attendanceUpdatedBy = "Supervisor de prueba";
+  saveSchedules(records);
+  renderSchedules();
+  showToast("Asistencia de demostración actualizada en este navegador.");
+});
+
 buildRegionOptions(document.querySelector("#dashboardRegion"));
 fillStoreOptions(document.querySelector("#dashboardStore"));
 buildRegionOptions(document.querySelector("#regionFilter"));
 fillStoreOptions(document.querySelector("#storeFilter"));
+document.querySelector("#scheduleViewDate").value = iso(new Date());
+document.querySelector("#shiftDate").value = iso(new Date());
+buildRegionOptions(document.querySelector("#scheduleRegionFilter"));
+fillStoreOptions(document.querySelector("#scheduleStoreFilter"), "");
+fillStoreOptions(document.querySelector("#shiftStore"), "", false);
 if (window.matchMedia("(max-width: 760px)").matches) {
   document.querySelector("#menuToggle").setAttribute("aria-expanded", "false");
 }
 renderFuel();
 filterDailyDashboard();
 filterAfluencia();
+renderSchedules();

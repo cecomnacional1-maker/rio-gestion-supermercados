@@ -28,11 +28,12 @@ La publicación será accesible por Internet. En esta etapa solo debe mostrar da
 - Resumen con conteo de clientes, monto recuperado, casos de hurto, tienda con más casos y tienda con mayor monto recuperado; filtros por fecha, región y tienda.
 - Vista de afluencia por día, semana o mes, con exportación CSV.
 - Formulario semanal de gasoil y cálculo del porcentaje disponible.
+- Prototipo de horarios por tienda y registro de asistencia; los datos se guardan solo localmente en el navegador.
 - Navegación adaptable con menú lateral plegable en escritorio y desplegable en móvil.
 - Pantallas de referencia para pernocta, registros, historial y usuarios.
 
 ## Limitaciones importantes
 
-Este repositorio es solo un prototipo de interfaz. Los indicadores y registros precargados son **datos ficticios**. Los reportes de gasoil que se envían en la demostración se guardan en el almacenamiento local del navegador: no se sincronizan entre equipos y no son un registro corporativo.
+Este repositorio es solo un prototipo de interfaz. Los indicadores y registros precargados son **datos ficticios**. Los reportes de gasoil y los turnos de demostración se guardan en el almacenamiento local del navegador: no se sincronizan entre equipos y no son un registro corporativo.
 
 No hay autenticación, permisos reales, base de datos, notificaciones, almacenamiento seguro de fotos, auditoría ni servicio de producción. No cargar información personal, de empleados, clientes, seguridad o de operación real. Antes de usar la plataforma en la empresa se deben implementar y validar esos componentes en un entorno autorizado.

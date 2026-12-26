@@ -137,6 +137,17 @@ td strong { color: var(--ink); font-weight: 700; }
 .store-table-panel .panel-heading { margin-bottom: 12px; }
 .store-table-panel table { min-width: 310px; }
 .fuel-layout { display: grid; grid-template-columns: minmax(350px, .9fr) minmax(400px, 1.1fr); gap: 15px; }
+.schedule-layout { display: grid; grid-template-columns: minmax(280px, .72fr) minmax(0, 1.55fr); gap: 14px; align-items: start; }
+.schedule-form-panel form { display: grid; gap: 12px; margin-top: 18px; }
+.schedule-form-panel .field-label input, .schedule-form-panel .field-label select { min-height: 42px; font-size: 11px; }
+.schedule-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.schedule-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.schedule-table { min-width: 610px; }
+.attendance-select { min-width: 112px; padding: 7px 8px; border: 1px solid #dfe8e6; border-radius: 7px; background: #fff; color: var(--ink); font-size: 9px; }
+.attendance-select.present { border-color: #c9e8d9; background: #edf8f1; color: #267750; }
+.attendance-select.late, .attendance-select.permission { border-color: #f0dfb8; background: #fff8e9; color: #986d21; }
+.attendance-select.absent { border-color: #f1d2cd; background: #fff1ef; color: #ad5146; }
+.schedule-empty { padding: 24px 12px; color: var(--muted); text-align: center; font-size: 11px; }
 .fuel-form-panel, .fuel-list-panel { padding: 20px; }
 .configured-callout, .reminder-box { display: flex; align-items: center; gap: 11px; padding: 12px; border-radius: 9px; background: #eaf4f1; }
 .check-mark { width: 23px; height: 23px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 50%; background: var(--teal); color: #fff; font-size: 13px; }
@@ -204,7 +215,7 @@ td strong { color: var(--ink); font-weight: 700; }
   .filter-strip > .button { grid-column: 1 / -1; }
   .afluencia-filters .button { grid-column: 1 / -1; }
   .filter-strip label span { font-size: 8px; }
-  .content-grid, .afluencia-content, .fuel-layout { grid-template-columns: minmax(0, 1fr); }
+  .content-grid, .afluencia-content, .fuel-layout, .schedule-layout { grid-template-columns: minmax(0, 1fr); }
   .metric-grid { gap: 8px; }
   .metric-card { padding: 12px; }
   .metric-value { font-size: 20px; }

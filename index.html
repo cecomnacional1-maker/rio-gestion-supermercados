@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="data:," />
     <title>Río Gestión | Prototipo</title>
-    <link rel="stylesheet" href="./styles.css?v=4" />
+    <link rel="stylesheet" href="./styles.css?v=5" />
   </head>
   <body>
     <div class="app-shell">
@@ -35,6 +35,7 @@
             <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Reporte de pernocta</button>
             <button class="nav-link" data-page="registros"><span class="nav-icon">＋</span> Nuevo registro</button>
             <button class="nav-link" data-page="historial"><span class="nav-icon">▤</span> Historial y exportaciones</button>
+            <button class="nav-link" data-page="horarios"><span class="nav-icon">◷</span> Horarios y asistencia</button>
             <button class="nav-link" data-page="usuarios"><span class="nav-icon">♙</span> Usuarios y permisos</button>
           </nav>
           <div class="sidebar-bottom"><span class="online-dot"></span> Prototipo local · datos ficticios</div>
@@ -136,6 +137,43 @@
             </div>
           </section>
 
+          <section class="page" id="page-horarios">
+            <div class="page-heading">
+              <div><p class="eyebrow">PERSONAL · PLANIFICACIÓN DIARIA</p><h1>Horarios y asistencia</h1><p class="subtitle">Asigna los turnos y registra quién asistió, llegó tarde o faltó.</p></div>
+              <span class="status-tag success">Turnos + asistencia</span>
+            </div>
+            <div class="metric-grid schedule-metrics">
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">◷</span><span class="metric-label">TURNOS PROGRAMADOS</span></div><strong id="schedulePlanned" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">✓</span><span class="metric-label">PRESENTES</span></div><strong id="schedulePresent" class="metric-value">0</strong><small>Registrados por el supervisor</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon coral">!</span><span class="metric-label">AUSENCIAS</span></div><strong id="scheduleAbsent" class="metric-value">0</strong><small>Turnos marcados como ausencia</small></article>
+            </div>
+            <div class="filter-strip schedule-filters">
+              <label><span>FECHA DE CONSULTA</span><input id="scheduleViewDate" type="date" /></label>
+              <label><span>REGIÓN</span><select id="scheduleRegionFilter"></select></label>
+              <label><span>TIENDA</span><select id="scheduleStoreFilter"></select></label>
+            </div>
+            <div class="schedule-layout">
+              <article class="panel schedule-form-panel">
+                <div class="panel-heading"><div><h2>Registrar turno</h2><p>Asigna una persona a una tienda y horario.</p></div></div>
+                <form id="scheduleForm">
+                  <label class="field-label">FECHA DEL TURNO<input id="shiftDate" type="date" required /></label>
+                  <label class="field-label">TIENDA<select id="shiftStore" required></select></label>
+                  <label class="field-label">PERSONAL DE PRUEBA<select id="shiftOperator" required><option value="">Selecciona una persona</option><option>Supervisor de prueba 01</option><option>Operador de prueba 01</option><option>Operador de prueba 02</option><option>Operador de prueba 03</option></select></label>
+                  <div class="schedule-time-fields">
+                    <label class="field-label">INICIO<input id="shiftStart" type="time" required /></label>
+                    <label class="field-label">FIN<input id="shiftEnd" type="time" required /></label>
+                  </div>
+                  <button class="button button-primary full-width" type="submit">Guardar turno</button>
+                  <p class="prototype-note">Demostración: se guarda solo en este navegador; no se sincroniza con otras personas.</p>
+                </form>
+              </article>
+              <article class="panel schedule-list-panel">
+                <div class="panel-heading"><div><h2>Turnos del día</h2><p id="scheduleListCaption">El supervisor registra la asistencia.</p></div></div>
+                <div class="table-scroll"><table class="schedule-table"><thead><tr><th>Tienda</th><th>Persona</th><th>Horario</th><th>Asistencia</th><th>Actualizado</th></tr></thead><tbody id="scheduleTable"></tbody></table></div>
+              </article>
+            </div>
+          </section>
+
           <section class="page placeholder-page" id="page-pernocta"><div class="placeholder-icon">⌂</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Reporte de pernocta</h1><p>Formulario diario para tiendas habilitadas: “Sin novedad” o detalle de la incidencia, con foto de la parte externa. CECOM Nacional lo visualizará en todas las tiendas.</p><span class="status-tag">Pendiente de implementar</span></section>
           <section class="page placeholder-page" id="page-registros"><div class="placeholder-icon">＋</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Nuevo registro</h1><p>Formularios diarios sencillos para conteo, hurtos, consumos, arqueos, valijas y control final.</p><span class="status-tag">Pendiente de implementar</span></section>
           <section class="page placeholder-page" id="page-historial"><div class="placeholder-icon">▤</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Historial y exportaciones</h1><p>Consulta de registros por fecha, región, tienda e indicador, con exportación de los resultados filtrados.</p><span class="status-tag">Pendiente de implementar</span></section>
@@ -145,6 +183,6 @@
       </div>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=4"></script>
+    <script src="./app.js?v=5"></script>
   </body>
 </html>
