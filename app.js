@@ -701,3 +701,62 @@ document.addEventListener("DOMContentLoaded", async () => {
   const { data } = await sb.auth.getSession();
   bootstrapSession(data.session);
 });
+/* === MÓDULO CONTROL DE VALIJAS (2 PASOS: RETIRO + ENTREGA) === */
+(() => {
+  let valijasCache = [];
+  let valTemplateId = null;
+
+  const fmt = (usd, bs) => `$${Number(usd || 0).toFixed(2)} / Bs ${Number(bs || 0).toFixed(2)}`;
+
+  async function ensureValTemplate() {
+    if (valTemplateId) return valTemplateId;
+    const { data } = await sb.from("form_templates").select("id").eq("code", "VAL-CTL").maybeSingle();
+    valTemplateId = data?.id || null;
+    return valTemplateId;
+  }
+
+  function fillValStores() {
+    const sel = document.getElementById("valStore");
+    if (!sel) return;
+    const list = state.visibleStores?.length ? state.visibleStores : state.stores || [];
+    sel.innerHTML = list.map((s) => `<option value="${s.id}" data-region="${s.region_id ?? ""}">${s.name}</option>`).join("");
+  }
+
+  function updateDiffPreview() {
+    const id = document.getElementById("valPendingSelect")?.value;
+    const row = valijasCache.find((v) => String(v.id) === String(id));
+    const preview = document.getElementById("valDiffPreview");
+    if (!preview || !row) {
+      if (preview) preview.textContent = "";
+      return;
+    }
+    const a = row.answers_json || {};
+    const dUsd = Number(document.getElementById("valEntregaUsd").value || 0) - Number(a.retiro_usd || 0);
+    const dBs = Number(document.getElementById("valEntregaBs").value || 0) - Number(a.retiro_bs || 0);
+    const ok = Math.abs(dUsd) < 0.01 && Math.abs(dBs) < 0.01;
+    preview.style.color = ok ? "#0e6b4f" : "#b42318";
+    preview.textContent = ok
+      ? "CUADRADA: Diferencia $0.00 / Bs 0.00"
+      : `DESCUADRE: Diferencia $${dUsd.toFixed(2)} / Bs ${dBs.toFixed(2)}`;
+  }
+
+  async function loadValijas() {
+    const tplId = await ensureValTemplate();
+    const tbody = document.getElementById("valijasHistoryTable");
+    const pendingSel = document.getElementById("valPendingSelect");
+    if (!tplId) {
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5">No se encontró la plantilla VAL-CTL.</td></tr>';
+      return;
+    }
+
+    const { data, error } = await sb
+      .from("form_submissions")
+      .select("id, store_id, status, answers_json, created_at")
+      .eq("template_id", tplId)
+      .order("created_at", { ascending: false })
+      .limit(30);
+
+    if (error) return showToast("Error cargando valijas: " + error.message);
+    valijasCache = data || [];
+
+    const storeName = (id) => (state
