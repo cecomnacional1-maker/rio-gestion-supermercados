@@ -132,7 +132,7 @@ for select using (
       and (
         viewer.role in ('admin', 'cecom')
         or (viewer.role = 'coordinator' and store.region_id = viewer.region_id)
-        or (viewer.role in ('supervisor', 'operator') and store.id = viewer.store_id)
+        or (viewer.role = 'supervisor' and store.id = viewer.store_id)
         or (viewer.role = 'operator' and schedules.operator_id = viewer.id)
       )
   )
