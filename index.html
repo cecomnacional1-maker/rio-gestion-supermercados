@@ -6,12 +6,12 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="data:," />
     <title>Río Gestión | Prototipo</title>
-    <link rel="stylesheet" href="./styles.css?v=2" />
+    <link rel="stylesheet" href="./styles.css?v=3" />
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <button class="icon-button menu-toggle" id="menuToggle" aria-label="Abrir menú" aria-expanded="false">
+        <button class="icon-button menu-toggle" id="menuToggle" aria-label="Mostrar u ocultar el menú" aria-expanded="true">
           <span></span><span></span><span></span>
         </button>
         <a class="brand" href="#" aria-label="Río Gestión, inicio">
@@ -57,8 +57,9 @@
             <div class="metric-grid">
               <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">♧</span><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="dashTotal" class="metric-value">—</strong><small id="dashScope">En tiendas seleccionadas</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-icon amber">◷</span><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="dashCoverage" class="metric-value">—</strong><small id="dashPending">Tiendas con conteo reportado</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">▥</span><span class="metric-label">PROMEDIO POR TIENDA</span></div><strong id="dashAverage" class="metric-value">—</strong><small>Para la fecha seleccionada</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-icon coral">◉</span><span class="metric-label">GASOIL BAJO 30%</span></div><strong id="dashLowFuel" class="metric-value">—</strong><small>Tiendas con planta · estado de ejemplo</small></article>
+              <article class="metric-card recovery-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MONTO RECUPERADO</span></div><strong id="dashRecovered" class="metric-value">—</strong><small id="dashRecoveryPeriod">Recuperaciones en el período</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon coral">◉</span><span class="metric-label">CASOS DE HURTO</span></div><strong id="dashTheftCases" class="metric-value">—</strong><small id="dashTheftPeriod">Casos detectados en el período</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon amber">★</span><span class="metric-label">MÁS HURTOS DETECTADOS</span></div><strong id="dashTopTheftStore" class="metric-value">—</strong><small id="dashTopTheftCount">Tienda con más casos en el período</small></article>
             </div>
             <div class="content-grid">
               <article class="panel chart-panel">
@@ -143,6 +144,6 @@
       </div>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=2"></script>
+    <script src="./app.js?v=3"></script>
   </body>
 </html>

@@ -14,10 +14,10 @@ Después visita `http://localhost:4173`.
 
 ## Qué incluye
 
-- Resumen con filtros de fecha, región y tienda.
+- Resumen con conteo de clientes, monto recuperado, casos de hurto y tienda con más casos; filtros por fecha, región y tienda.
 - Vista de afluencia por día, semana o mes, con exportación CSV.
 - Formulario semanal de gasoil y cálculo del porcentaje disponible.
-- Navegación adaptable con menú desplegable para móvil.
+- Navegación adaptable con menú lateral plegable en escritorio y desplegable en móvil.
 - Pantallas de referencia para pernocta, registros, historial y usuarios.
 
 ## Limitaciones importantes

@@ -16,6 +16,7 @@ let selectedGroup = "day";
 let toastTimer;
 
 const fmt = new Intl.NumberFormat("es-VE");
+const usd = new Intl.NumberFormat("es-VE", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const byName = (name) => stores.find((store) => store.name === name);
 const fuelCapacity = (name) => name === "Barquisimeto" ? { internal: 700, external: 3000 } : { internal: 600, external: 2400 };
 const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -24,6 +25,32 @@ const parseDate = (value) => {
   return new Date(year, month - 1, day);
 };
 const dayKey = (date) => typeof date === "string" ? date : iso(date);
+
+const demoSecurityEvents = [];
+stores.forEach((store, index) => {
+  const theftCases = (index * 5 + 3) % 6;
+  for (let caseIndex = 0; caseIndex < theftCases; caseIndex += 1) {
+    const day = String(1 + ((index * 3 + caseIndex * 2) % 10)).padStart(2, "0");
+    demoSecurityEvents.push({
+      store: store.name,
+      region: store.region,
+      date: `2026-12-${day}`,
+      type: "theft",
+      recovered: Math.round((3.75 + ((index * 19 + caseIndex * 11) % 640) / 100) * 100) / 100,
+    });
+  }
+  const otherRecoveries = 1 + ((index * 7 + 1) % 4);
+  for (let recoveryIndex = 0; recoveryIndex < otherRecoveries; recoveryIndex += 1) {
+    const day = String(1 + ((index * 5 + recoveryIndex * 3 + 1) % 10)).padStart(2, "0");
+    demoSecurityEvents.push({
+      store: store.name,
+      region: store.region,
+      date: `2026-12-${day}`,
+      type: ["consumption", "final", "egress"][(index + recoveryIndex) % 3],
+      recovered: Math.round((1.2 + ((index * 23 + recoveryIndex * 17) % 520) / 100) * 100) / 100,
+    });
+  }
+});
 const daysInclusive = (start, end) => {
   const dates = [];
   const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
@@ -91,6 +118,7 @@ function filterDailyDashboard() {
   const region = document.querySelector("#dashboardRegion").value;
   const storeName = document.querySelector("#dashboardStore").value;
   const date = parseDate(document.querySelector("#dashboardDate").value);
+  const periodDays = Number(document.querySelector("#dashboardPeriod").value);
   const scoped = getScopedStores(region, storeName);
   const records = scoped.map((store) => {
     const breakdown = getDailyCount(store, dayKey(date));
@@ -101,12 +129,33 @@ function filterDailyDashboard() {
   const total = complete.reduce((sum, row) => sum + row.count, 0);
   document.querySelector("#dashTotal").textContent = fmt.format(total);
   document.querySelector("#dashCoverage").textContent = `${complete.length} / ${records.length}`;
-  document.querySelector("#dashAverage").textContent = complete.length ? fmt.format(Math.round(total / complete.length)) : "0";
   document.querySelector("#dashPending").textContent = `${records.length - complete.length} tiendas sin reporte completo`;
   document.querySelector("#dashScope").textContent = region ? `Región ${region} · ${date.toLocaleDateString("es-VE")}` : `En ${date.toLocaleDateString("es-VE")}`;
   document.querySelector("#statusDateCaption").textContent = `Conteos del ${date.toLocaleDateString("es-VE")}`;
   document.querySelector("#dailyTableCaption").textContent = `${date.toLocaleDateString("es-VE")} · datos demostrativos`;
   document.querySelector("#dashChartCaption").textContent = region ? `Totales diarios · Región ${region}` : "Total de clientes en todas las tiendas";
+  const periodStart = new Date(date);
+  periodStart.setDate(periodStart.getDate() - periodDays + 1);
+  const startKey = dayKey(periodStart);
+  const endKey = dayKey(date);
+  const securityEvents = demoSecurityEvents.filter((item) =>
+    (!region || item.region === region) &&
+    (!storeName || item.store === storeName) &&
+    item.date >= startKey && item.date <= endKey
+  );
+  const recoveredTotal = securityEvents.reduce((sum, item) => sum + item.recovered, 0);
+  const theftCasesByStore = new Map();
+  securityEvents.filter((item) => item.type === "theft").forEach((item) => {
+    theftCasesByStore.set(item.store, (theftCasesByStore.get(item.store) || 0) + 1);
+  });
+  const topTheftStore = [...theftCasesByStore.entries()].sort((a, b) => b[1] - a[1])[0];
+  const periodLabel = `Últimos ${periodDays} días`;
+  document.querySelector("#dashRecovered").textContent = usd.format(recoveredTotal);
+  document.querySelector("#dashRecoveryPeriod").textContent = periodLabel;
+  document.querySelector("#dashTheftCases").textContent = fmt.format(securityEvents.filter((item) => item.type === "theft").length);
+  document.querySelector("#dashTheftPeriod").textContent = periodLabel;
+  document.querySelector("#dashTopTheftStore").textContent = topTheftStore?.[0] || "Sin casos";
+  document.querySelector("#dashTopTheftCount").textContent = topTheftStore ? `${fmt.format(topTheftStore[1])} casos · ${periodLabel.toLowerCase()}` : "No se reportaron casos en el período";
   document.querySelector("#dashboardTable").innerHTML = records.map(({ store, count, breakdown }) => {
     const status = count === null ? `<span class="state partial"><i></i>Pendiente</span>` :
       breakdown.some((value) => value === null) ? `<span class="state partial"><i></i>Parcial</span>` : `<span class="state"><i></i>Completo</span>`;
@@ -125,8 +174,6 @@ function filterDailyDashboard() {
     fillStoreOptions(document.querySelector("#dashboardStore"), button.dataset.region);
     filterDailyDashboard();
   }));
-  const lowFuel = Object.values(loadFuelReports()).filter((report) => report.percent < 30).length;
-  document.querySelector("#dashLowFuel").textContent = String(lowFuel);
   drawChart(document.querySelector("#dashboardChart"), document.querySelector("#dashboardChartLabels"), lastSevenDays(date).map((d) => ({
     label: d.toLocaleDateString("es-VE", { day: "2-digit", month: "short" }),
     value: getScopedStores(region, storeName).reduce((sum, item) => {
@@ -346,10 +393,15 @@ function showPage(name) {
 document.querySelectorAll(".nav-link").forEach((link) => link.addEventListener("click", () => showPage(link.dataset.page)));
 document.querySelectorAll("[data-go]").forEach((link) => link.addEventListener("click", () => showPage(link.dataset.go)));
 document.querySelector("#menuToggle").addEventListener("click", () => {
-  const sidebar = document.querySelector("#sidebar");
-  const open = sidebar.classList.toggle("open");
-  document.querySelector("#scrim").classList.toggle("visible", open);
-  document.querySelector("#menuToggle").setAttribute("aria-expanded", String(open));
+  const workspace = document.querySelector(".workspace");
+  if (window.matchMedia("(max-width: 760px)").matches) {
+    const open = document.querySelector("#sidebar").classList.toggle("open");
+    document.querySelector("#scrim").classList.toggle("visible", open);
+    document.querySelector("#menuToggle").setAttribute("aria-expanded", String(open));
+    return;
+  }
+  const collapsed = workspace.classList.toggle("sidebar-collapsed");
+  document.querySelector("#menuToggle").setAttribute("aria-expanded", String(!collapsed));
 });
 document.querySelector("#scrim").addEventListener("click", () => showPage(document.querySelector(".nav-link.active")?.dataset.page || "dashboard"));
 document.querySelector("#dashboardRegion").addEventListener("change", (event) => fillStoreOptions(document.querySelector("#dashboardStore"), event.target.value));
@@ -391,6 +443,9 @@ buildRegionOptions(document.querySelector("#dashboardRegion"));
 fillStoreOptions(document.querySelector("#dashboardStore"));
 buildRegionOptions(document.querySelector("#regionFilter"));
 fillStoreOptions(document.querySelector("#storeFilter"));
+if (window.matchMedia("(max-width: 760px)").matches) {
+  document.querySelector("#menuToggle").setAttribute("aria-expanded", "false");
+}
 renderFuel();
 filterDailyDashboard();
 filterAfluencia();
