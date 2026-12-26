@@ -13,7 +13,14 @@ const fuelStores = stores.filter(({ name }) => name !== "El Marqués");
 const counts = new Map();
 const localFuelKey = "rio-prototype-fuel-reports";
 const localScheduleKey = "rio-prototype-schedules";
+const localInspectorGoalsKey = "rio-prototype-inspector-goals";
 const attendanceStatuses = ["Pendiente", "Presente", "Tarde", "Ausente", "Permiso"];
+const demoPersonnel = {
+  inspector: ["Inspector de prueba 01", "Inspector de prueba 02", "Inspector de prueba 03", "Inspector de prueba 04"],
+  operator: ["Operador de prueba 01", "Operador de prueba 02", "Operador de prueba 03"],
+  supervisor: ["Supervisor de prueba 01"],
+};
+const positionLabels = { inspector: "Inspector", operator: "Operador", supervisor: "Supervisor" };
 let selectedGroup = "day";
 let toastTimer;
 
@@ -468,6 +475,19 @@ function saveSchedules(records) {
   localStorage.setItem(localScheduleKey, JSON.stringify(records));
 }
 
+function loadInspectorGoals() {
+  try {
+    const goals = JSON.parse(localStorage.getItem(localInspectorGoalsKey) || "{}");
+    return goals && typeof goals === "object" && !Array.isArray(goals) ? goals : {};
+  } catch {
+    return {};
+  }
+}
+
+function inspectorGoalKey(store, start, end) {
+  return `${store}|${start}|${end}`;
+}
+
 function timeAsMinutes(value) {
   const [hours, minutes] = value.split(":").map(Number);
   return hours * 60 + minutes;
@@ -485,6 +505,7 @@ function renderSchedules() {
   const date = document.querySelector("#scheduleViewDate").value;
   const region = document.querySelector("#scheduleRegionFilter").value;
   const storeName = document.querySelector("#scheduleStoreFilter").value;
+  const goals = loadInspectorGoals();
   const records = loadSchedules().filter((shift) =>
     shift.date === date &&
     (!region || shift.region === region) &&
@@ -492,23 +513,51 @@ function renderSchedules() {
   ).sort((a, b) => a.start.localeCompare(b.start));
   const present = records.filter((shift) => shift.attendance === "Presente").length;
   const absent = records.filter((shift) => shift.attendance === "Ausente").length;
+  const shiftGroups = new Map();
+  records.forEach((shift) => {
+    const key = inspectorGoalKey(shift.store, shift.start, shift.end);
+    const group = shiftGroups.get(key) || { store: shift.store, start: shift.start, end: shift.end, inspectors: 0 };
+    if (shift.position === "inspector") group.inspectors += 1;
+    shiftGroups.set(key, group);
+  });
+  const groupsWithGoals = [...shiftGroups.values()].filter((group) =>
+    Object.hasOwn(goals, inspectorGoalKey(group.store, group.start, group.end))
+  );
+  const assignedInspectors = groupsWithGoals.reduce((sum, group) => sum + group.inspectors, 0);
+  const targetInspectors = groupsWithGoals.reduce((sum, group) =>
+    sum + Number(goals[inspectorGoalKey(group.store, group.start, group.end)]), 0);
   document.querySelector("#schedulePlanned").textContent = fmt.format(records.length);
   document.querySelector("#schedulePresent").textContent = fmt.format(present);
   document.querySelector("#scheduleAbsent").textContent = fmt.format(absent);
+  document.querySelector("#scheduleInspectorCoverage").textContent = `${fmt.format(assignedInspectors)} / ${fmt.format(targetInspectors)}`;
+  document.querySelector("#scheduleInspectorHint").textContent = groupsWithGoals.length
+    ? `${groupsWithGoals.length} turnos con meta configurada`
+    : "Configura metas por tienda y horario";
   document.querySelector("#scheduleListCaption").textContent = `${parseDate(date).toLocaleDateString("es-VE")} · ${records.length} turnos · asistencia registrada por supervisión`;
   document.querySelector("#scheduleTable").innerHTML = records.length ? records.map((shift) => {
     const selectedStore = byName(shift.store);
     const attendance = attendanceStatuses.includes(shift.attendance) ? shift.attendance : "Pendiente";
+    const groupKey = inspectorGoalKey(shift.store, shift.start, shift.end);
+    const goal = Object.hasOwn(goals, groupKey) ? Number(goals[groupKey]) : null;
+    const group = shiftGroups.get(groupKey);
     const options = attendanceStatuses.map((status) =>
       `<option value="${status}" ${attendance === status ? "selected" : ""}>${status}</option>`
     ).join("");
     const updated = shift.attendanceUpdatedAt
       ? `${shift.attendanceUpdatedBy || "Supervisor de prueba"} · ${new Date(shift.attendanceUpdatedAt).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
       : "Pendiente";
-    return `<tr><td><strong>${escapeHtml(shift.store)}</strong><br><span class="tiny muted">${escapeHtml(selectedStore?.region || shift.region)}</span></td><td>${escapeHtml(shift.operator)}</td><td>${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</td><td><select class="attendance-select ${attendance.toLowerCase()}" data-attendance-id="${escapeHtml(shift.id)}" aria-label="Asistencia de ${escapeHtml(shift.operator)}">${options}</select></td><td>${escapeHtml(updated)}</td></tr>`;
-  }).join("") : `<tr><td class="schedule-empty" colspan="5">No hay turnos registrados para esta fecha y selección.</td></tr>`;
+    return `<tr><td><strong>${escapeHtml(shift.store)}</strong><br><span class="tiny muted">${escapeHtml(selectedStore?.region || shift.region)}</span></td><td>${escapeHtml(positionLabels[shift.position] || "Personal")}</td><td>${escapeHtml(shift.operator)}</td><td>${escapeHtml(shift.start)}–${escapeHtml(shift.end)}</td><td>${group.inspectors} / ${goal === null ? "Sin meta" : fmt.format(goal)}</td><td><select class="attendance-select ${attendance.toLowerCase()}" data-attendance-id="${escapeHtml(shift.id)}" aria-label="Asistencia de ${escapeHtml(shift.operator)}">${options}</select></td><td>${escapeHtml(updated)}</td></tr>`;
+  }).join("") : `<tr><td class="schedule-empty" colspan="7">No hay turnos registrados para esta fecha y selección.</td></tr>`;
 }
 
+function updatePersonnelOptions() {
+  const position = document.querySelector("#shiftPosition").value;
+  const select = document.querySelector("#shiftOperator");
+  select.replaceChildren(new Option("Selecciona una persona", ""));
+  demoPersonnel[position].forEach((name) => select.add(new Option(name, name)));
+}
+
+document.querySelector("#shiftPosition").addEventListener("change", updatePersonnelOptions);
 document.querySelector("#scheduleRegionFilter").addEventListener("change", (event) => {
   fillStoreOptions(document.querySelector("#scheduleStoreFilter"), event.target.value);
   renderSchedules();
@@ -520,6 +569,7 @@ document.querySelector("#scheduleForm").addEventListener("submit", (event) => {
   const date = document.querySelector("#shiftDate").value;
   const store = document.querySelector("#shiftStore").value;
   const operator = document.querySelector("#shiftOperator").value;
+  const position = document.querySelector("#shiftPosition").value;
   const start = document.querySelector("#shiftStart").value;
   const end = document.querySelector("#shiftEnd").value;
   if (!event.currentTarget.reportValidity()) return;
@@ -542,6 +592,7 @@ document.querySelector("#scheduleForm").addEventListener("submit", (event) => {
     date,
     store,
     region: assignedStore.region,
+    position,
     operator,
     start,
     end,
@@ -559,6 +610,35 @@ document.querySelector("#scheduleForm").addEventListener("submit", (event) => {
   document.querySelector("#shiftEnd").value = "";
   renderSchedules();
   showToast(`Turno de demostración guardado para ${operator}. Solo está en este navegador.`);
+});
+document.querySelector("#inspectorGoalForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!event.currentTarget.reportValidity()) return;
+  const store = document.querySelector("#goalStore").value;
+  const start = document.querySelector("#goalStart").value;
+  const end = document.querySelector("#goalEnd").value;
+  const count = Number(document.querySelector("#goalCount").value);
+  if (start === end) {
+    showToast("La hora de inicio y fin de la meta no pueden ser iguales.");
+    return;
+  }
+  if (!Number.isInteger(count) || count < 0 || count > 99) {
+    showToast("La meta debe ser un número entero entre 0 y 99.");
+    return;
+  }
+  const goals = loadInspectorGoals();
+  goals[inspectorGoalKey(store, start, end)] = count;
+  localStorage.setItem(localInspectorGoalsKey, JSON.stringify(goals));
+  renderSchedules();
+  showToast(`Meta de ${count} inspectores guardada para ${store}, ${start}–${end}.`);
+});
+document.querySelector("#scheduleReset").addEventListener("click", () => {
+  const confirmed = window.confirm("¿Reiniciar la demostración? Se borrarán solo los turnos, asistencias y metas locales de este navegador. Las tiendas, regiones y Supabase no se modificarán.");
+  if (!confirmed) return;
+  localStorage.removeItem(localScheduleKey);
+  localStorage.removeItem(localInspectorGoalsKey);
+  renderSchedules();
+  showToast("Demostración reiniciada a cero en este navegador.");
 });
 document.querySelector("#scheduleTable").addEventListener("change", (event) => {
   const shiftId = event.target.dataset.attendanceId;
@@ -583,6 +663,8 @@ document.querySelector("#shiftDate").value = iso(new Date());
 buildRegionOptions(document.querySelector("#scheduleRegionFilter"));
 fillStoreOptions(document.querySelector("#scheduleStoreFilter"), "");
 fillStoreOptions(document.querySelector("#shiftStore"), "", false);
+fillStoreOptions(document.querySelector("#goalStore"), "", false);
+updatePersonnelOptions();
 if (window.matchMedia("(max-width: 760px)").matches) {
   document.querySelector("#menuToggle").setAttribute("aria-expanded", "false");
 }

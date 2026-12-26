@@ -49,6 +49,8 @@ create table if not exists public.schedules (
   date date not null,
   store_id bigint not null references public.stores(id) on delete restrict,
   operator_id uuid not null references public.profiles(id) on delete restrict,
+  position text not null default 'operator'
+    check (position in ('inspector', 'operator', 'supervisor')),
   start_time time not null,
   end_time time not null,
   attendance text not null default 'pendiente'
@@ -61,8 +63,26 @@ create table if not exists public.schedules (
   constraint valid_shift check (start_time <> end_time)
 );
 
+alter table public.schedules
+  add column if not exists position text not null default 'operator'
+  check (position in ('inspector', 'operator', 'supervisor'));
+
+create table if not exists public.inspector_goals (
+  id bigint generated always as identity primary key,
+  store_id bigint not null references public.stores(id) on delete restrict,
+  start_time time not null,
+  end_time time not null,
+  target_count integer not null check (target_count between 0 and 99),
+  created_by uuid not null default auth.uid() references public.profiles(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint inspector_goal_time_check check (start_time <> end_time),
+  constraint inspector_goal_unique unique (store_id, start_time, end_time)
+);
+
 create index if not exists schedules_date_store_idx on public.schedules(date, store_id);
 create index if not exists schedules_operator_idx on public.schedules(operator_id, date);
+create index if not exists inspector_goals_store_idx on public.inspector_goals(store_id);
 
 insert into public.regions (name) values
   ('Capital'), ('Oriental'), ('Insular'), ('Occidental')
@@ -101,6 +121,7 @@ alter table public.regions enable row level security;
 alter table public.stores enable row level security;
 alter table public.profiles enable row level security;
 alter table public.schedules enable row level security;
+alter table public.inspector_goals enable row level security;
 
 drop policy if exists "profiles_read_access" on public.profiles;
 drop policy if exists "profiles_admin_manage" on public.profiles;
@@ -108,6 +129,8 @@ drop policy if exists "regions_read" on public.regions;
 drop policy if exists "stores_read" on public.stores;
 drop policy if exists "schedules_read" on public.schedules;
 drop policy if exists "schedules_write" on public.schedules;
+drop policy if exists "inspector_goals_read" on public.inspector_goals;
+drop policy if exists "inspector_goals_manage" on public.inspector_goals;
 
 create policy "profiles_read_access" on public.profiles
 for select using (
@@ -178,5 +201,39 @@ with check (
         or (editor.role = 'coordinator' and store.region_id = editor.region_id)
         or (editor.role = 'supervisor' and store.id = editor.store_id)
       )
+  )
+);
+
+create policy "inspector_goals_read" on public.inspector_goals
+for select using (
+  exists (
+    select 1
+    from public.profiles viewer
+    join public.stores store on store.id = inspector_goals.store_id
+    where viewer.id = auth.uid()
+      and viewer.active
+      and (
+        viewer.role in ('admin', 'cecom')
+        or (viewer.role = 'coordinator' and store.region_id = viewer.region_id)
+        or (viewer.role = 'supervisor' and store.id = viewer.store_id)
+      )
+  )
+);
+
+create policy "inspector_goals_manage" on public.inspector_goals
+for all using (
+  exists (
+    select 1 from public.profiles editor
+    where editor.id = auth.uid()
+      and editor.active
+      and editor.role = 'admin'
+  )
+)
+with check (
+  exists (
+    select 1 from public.profiles editor
+    where editor.id = auth.uid()
+      and editor.active
+      and editor.role = 'admin'
   )
 );

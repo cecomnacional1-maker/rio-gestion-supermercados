@@ -137,12 +137,19 @@ td strong { color: var(--ink); font-weight: 700; }
 .store-table-panel .panel-heading { margin-bottom: 12px; }
 .store-table-panel table { min-width: 310px; }
 .fuel-layout { display: grid; grid-template-columns: minmax(350px, .9fr) minmax(400px, 1.1fr); gap: 15px; }
-.schedule-layout { display: grid; grid-template-columns: minmax(280px, .72fr) minmax(0, 1.55fr); gap: 14px; align-items: start; }
+.schedule-layout { display: grid; grid-template-columns: minmax(290px, .75fr) minmax(0, 1.6fr); gap: 14px; align-items: start; }
 .schedule-form-panel form { display: grid; gap: 12px; margin-top: 18px; }
 .schedule-form-panel .field-label input, .schedule-form-panel .field-label select { min-height: 42px; font-size: 11px; }
 .schedule-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-.schedule-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.schedule-table { min-width: 610px; }
+.schedule-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.schedule-metrics .metric-card:last-child { grid-column: span 1; }
+.schedule-table { min-width: 900px; }
+.schedule-list-heading { align-items: flex-start; }
+.schedule-list-heading .button { flex: 0 0 auto; font-size: 9px; }
+.schedule-goal-box { margin-top: 22px; padding-top: 16px; border-top: 1px solid #edf1f0; }
+.schedule-goal-box .panel-heading { margin-bottom: 10px; }
+.schedule-goal-box form { gap: 10px; margin-top: 0; }
+.schedule-goal-box .field-label input { min-height: 38px; }
 .attendance-select { min-width: 112px; padding: 7px 8px; border: 1px solid #dfe8e6; border-radius: 7px; background: #fff; color: var(--ink); font-size: 9px; }
 .attendance-select.present { border-color: #c9e8d9; background: #edf8f1; color: #267750; }
 .attendance-select.late, .attendance-select.permission { border-color: #f0dfb8; background: #fff8e9; color: #986d21; }
@@ -191,6 +198,7 @@ td strong { color: var(--ink); font-weight: 700; }
   .workspace.sidebar-collapsed .sidebar { margin-left: -210px; }
   .main-content { padding-inline: 20px; }
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .schedule-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .afluencia-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .afluencia-filters .button { grid-column: 2; }
 }
