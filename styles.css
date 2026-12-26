@@ -244,3 +244,6 @@ td strong { color: var(--ink); font-weight: 700; }
   .page-heading { gap: 8px; }
   .compact-select { width: 115px; }
 }
+.formats-grid .panel { min-width: 0; }
+.formats-grid .table-scroll table { width: 100%; table-layout: auto; }
+#dynamicFormFields .field-label { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
