@@ -12,6 +12,17 @@ python3 -m http.server 4173
 
 Después visita `http://localhost:4173`.
 
+## Publicar una vista de prueba en Netlify
+
+Este prototipo estático puede publicarse conectando el repositorio privado a Netlify:
+
+1. Inicia sesión en Netlify con GitHub y autoriza el acceso al repositorio `rio-gestion-supermercados`.
+2. Selecciona **Add new site** → **Import an existing project** y elige este repositorio.
+3. Deja vacío el comando de compilación y usa `.` como directorio de publicación.
+4. Publica el sitio. Netlify asignará una dirección de prueba y volverá a publicar los cambios que se suban a `main`.
+
+La publicación será accesible por Internet. En esta etapa solo debe mostrar datos ficticios: todavía no hay inicio de sesión ni base de datos segura.
+
 ## Qué incluye
 
 - Resumen con conteo de clientes, monto recuperado, casos de hurto, tienda con más casos y tienda con mayor monto recuperado; filtros por fecha, región y tienda.
