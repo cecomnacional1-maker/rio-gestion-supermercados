@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#103b46" />
+    <link rel="icon" href="data:," />
+    <title>Río Gestión | Prototipo</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <button class="icon-button menu-toggle" id="menuToggle" aria-label="Abrir menú" aria-expanded="false">
+          <span></span><span></span><span></span>
+        </button>
+        <a class="brand" href="#" aria-label="Río Gestión, inicio">
+          <span class="brand-mark">R</span>
+          <span><strong>RÍO <b>GESTIÓN</b></strong><small>SEGURIDAD · OPERACIONES</small></span>
+        </a>
+        <div class="topbar-right">
+          <span class="demo-pill"><i></i> MODO DEMOSTRACIÓN</span>
+          <div class="user-chip"><span class="avatar">A</span><span><strong>Administrador</strong><small>Vista nacional</small></span></div>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <div class="scrim" id="scrim"></div>
+        <aside class="sidebar" id="sidebar" aria-label="Menú principal">
+          <div class="sidebar-heading">MENÚ PRINCIPAL</div>
+          <nav>
+            <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span> Resumen</button>
+            <button class="nav-link" data-page="afluencia"><span class="nav-icon">↗</span> Afluencia de clientes</button>
+            <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
+            <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Reporte de pernocta</button>
+            <button class="nav-link" data-page="registros"><span class="nav-icon">＋</span> Nuevo registro</button>
+            <button class="nav-link" data-page="historial"><span class="nav-icon">▤</span> Historial y exportaciones</button>
+            <button class="nav-link" data-page="usuarios"><span class="nav-icon">♙</span> Usuarios y permisos</button>
+          </nav>
+          <div class="sidebar-bottom"><span class="online-dot"></span> Prototipo local · datos ficticios</div>
+        </aside>
+
+        <main class="main-content">
+          <div class="demo-notice"><strong>Prototipo de prueba</strong><span>Los indicadores y cargas son demostrativos y se guardan solo en este navegador.</span></div>
+
+          <section class="page active" id="page-dashboard">
+            <div class="page-heading">
+              <div><p class="eyebrow">VISTA NACIONAL · 24 TIENDAS</p><h1>Resumen de gestión</h1><p class="subtitle">Seguimiento general y actividad reciente de las tiendas.</p></div>
+              <label class="select-wrap compact-select"><span class="sr-only">Período del resumen</span><select id="dashboardPeriod"><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select></label>
+            </div>
+            <div class="filter-strip">
+              <label><span>REGIÓN</span><select id="dashboardRegion"></select></label>
+              <label><span>TIENDA</span><select id="dashboardStore"></select></label>
+              <label><span>FECHA</span><input id="dashboardDate" type="date" value="2026-12-10" /></label>
+              <button class="button button-primary" id="dashboardApply">Aplicar filtros</button>
+            </div>
+            <div class="metric-grid">
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">♧</span><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="dashTotal" class="metric-value">—</strong><small id="dashScope">En tiendas seleccionadas</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon amber">◷</span><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="dashCoverage" class="metric-value">—</strong><small id="dashPending">Tiendas con conteo reportado</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">▥</span><span class="metric-label">PROMEDIO POR TIENDA</span></div><strong id="dashAverage" class="metric-value">—</strong><small>Para la fecha seleccionada</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon coral">◉</span><span class="metric-label">GASOIL BAJO 30%</span></div><strong id="dashLowFuel" class="metric-value">—</strong><small>Tiendas con planta · estado de ejemplo</small></article>
+            </div>
+            <div class="content-grid">
+              <article class="panel chart-panel">
+                <div class="panel-heading"><div><h2>Afluencia diaria</h2><p id="dashChartCaption">Total de clientes en todas las tiendas</p></div><button class="text-button" data-go="afluencia">Ver detalle <span>→</span></button></div>
+                <div class="chart-area"><div class="y-labels"><span>6k</span><span>4k</span><span>2k</span><span>0</span></div><div class="chart-wrap"><svg id="dashboardChart" viewBox="0 0 640 205" role="img" aria-label="Gráfico de afluencia de clientes"></svg><div class="x-labels" id="dashboardChartLabels"></div></div></div>
+              </article>
+              <article class="panel status-panel">
+                <div class="panel-heading"><div><h2>Tiendas al día</h2><p id="statusDateCaption">Último reporte diario</p></div></div>
+                <div class="status-numbers"><div><i class="status-dot green"></i><span>Completo</span><strong id="statusComplete">—</strong></div><div><i class="status-dot yellow"></i><span>Parcial / pendiente</span><strong id="statusPending">—</strong></div></div>
+                <div id="statusRegionList" class="region-list"></div>
+                <button class="button button-soft full-width" data-go="afluencia">Ver afluencia por tienda</button>
+              </article>
+            </div>
+            <article class="panel table-panel">
+              <div class="panel-heading"><div><h2>Conteo de hoy por tienda</h2><p id="dailyTableCaption">Total del día seleccionado · datos demostrativos</p></div><button class="text-button" data-go="afluencia">Abrir afluencia →</button></div>
+              <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Región</th><th>12:00</th><th>15:00</th><th>18:00</th><th>22:00</th><th>Total del día</th><th>Estado</th></tr></thead><tbody id="dashboardTable"></tbody></table></div>
+            </article>
+          </section>
+
+          <section class="page" id="page-afluencia">
+            <div class="page-heading">
+              <div><p class="eyebrow">INDICADORES · CONTEO DE CLIENTES</p><h1>Afluencia de clientes</h1><p class="subtitle">Consulta los conteos diarios, por región o tienda y revisa reportes pendientes.</p></div>
+              <button class="button button-soft" id="exportCsv">↓ Exportar CSV</button>
+            </div>
+            <div class="filter-strip afluencia-filters">
+              <label><span>DESDE</span><input id="dateFrom" type="date" value="2026-12-01" /></label>
+              <label><span>HASTA</span><input id="dateTo" type="date" value="2026-12-10" /></label>
+              <label><span>REGIÓN</span><select id="regionFilter"></select></label>
+              <label><span>TIENDA</span><select id="storeFilter"></select></label>
+              <button class="button button-primary" id="applyFilters">Aplicar</button>
+            </div>
+            <div class="group-tabs"><span>Agrupar por:</span><button class="group-tab selected" data-group="day">Día</button><button class="group-tab" data-group="week">Semana</button><button class="group-tab" data-group="month">Mes</button><small>Los filtros respetan tu alcance de acceso.</small></div>
+            <div class="metric-grid four-metrics">
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="periodTotal" class="metric-value">—</strong><small>En el período seleccionado</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">PROMEDIO DIARIO</span></div><strong id="periodAverage" class="metric-value">—</strong><small>Entre los días con reportes</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="periodCoverage" class="metric-value">—</strong><small id="periodCoverageHint">De las tiendas filtradas</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">MAYOR AFLUENCIA</span></div><strong id="busiestStore" class="metric-value">—</strong><small id="busiestCount">En el período seleccionado</small></article>
+            </div>
+            <div class="content-grid afluencia-content">
+              <article class="panel chart-panel">
+                <div class="panel-heading"><div><h2 id="afluenciaChartTitle">Total de clientes por día</h2><p>Suma de conteos en las tiendas filtradas</p></div><span class="legend"><i></i> Clientes</span></div>
+                <div class="chart-area large-chart"><div class="y-labels" id="afluenciaYAxis"></div><div class="chart-wrap"><svg id="afluenciaChart" viewBox="0 0 640 230" role="img" aria-label="Gráfico de clientes por período"></svg><div class="x-labels" id="afluenciaChartLabels"></div></div></div>
+              </article>
+              <article class="panel table-panel store-table-panel">
+                <div class="panel-heading"><div><h2 id="storeTableTitle">Por tienda</h2><p id="storeTableSubtitle">Elige una tienda para ver sus conteos</p></div></div>
+                <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Clientes</th><th>Estado</th></tr></thead><tbody id="afluenciaTable"></tbody></table></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" id="page-gasoil">
+            <div class="page-heading"><div><p class="eyebrow">TAREA SEMANAL · LUNES</p><h1>Control de gasoil</h1><p class="subtitle">La capacidad la configura una vez el coordinador o supervisor; el operador informa el disponible.</p></div><span class="status-tag success">Seguimiento semanal</span></div>
+            <div class="fuel-layout">
+              <article class="panel fuel-form-panel">
+                <div class="panel-heading"><div><h2>Registrar disponible</h2><p>Formulario de prueba del operador asignado</p></div></div>
+                <div class="configured-callout"><span class="check-mark">✓</span><span><strong>Capacidad configurada</strong><small>La registra coordinador o supervisor; no se modifica en este formulario.</small></span></div>
+                <form id="fuelForm">
+                  <label class="field-label">TIENDA<select id="fuelStore"></select></label>
+                  <div class="capacity-box"><div><span>CAPACIDAD INTERNA</span><strong id="internalCapacity">700 L</strong></div><div><span>CAPACIDAD EXTERNA</span><strong id="externalCapacity">3.000 L</strong></div><div><span>CAPACIDAD TOTAL</span><strong id="totalCapacity">3.700 L</strong></div></div>
+                  <label class="field-label">DISPONIBLE AHORA (LITROS)<input type="number" id="fuelAvailable" min="0" step="1" placeholder="Escribe la lectura del medidor" required /></label>
+                  <p class="field-hint">Ingresa el nivel disponible observado en el medidor de la tienda.</p>
+                  <div class="fuel-level"><div class="level-heading"><span>NIVEL CALCULADO</span><strong id="fuelPercent">—</strong></div><div class="progress-track"><div id="fuelProgress" class="progress-fill"></div></div><p id="fuelStatus">Agrega la lectura del medidor para calcular el nivel.</p></div>
+                  <button class="button button-primary full-width" type="submit">Guardar reporte semanal</button>
+                  <p class="prototype-note">En esta demostración, el reporte se guarda solo en este navegador.</p>
+                </form>
+              </article>
+              <article class="panel fuel-list-panel">
+                <div class="panel-heading"><div><h2>Seguimiento de tiendas</h2><p>El Marqués no tiene planta y queda fuera de este control.</p></div></div>
+                <div class="fuel-summary"><span>Tiendas con planta</span><strong>23</strong><small id="fuelReportedCount">Reportes demostrativos y cargas locales</small></div>
+                <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Disponible</th><th>Nivel</th><th>Estado</th></tr></thead><tbody id="fuelTable"></tbody></table></div>
+                <div class="reminder-box"><span class="reminder-icon">◷</span><span><strong>Recordatorio de lunes</strong><small>La app debe avisar al operador al iniciar su turno.</small></span></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page placeholder-page" id="page-pernocta"><div class="placeholder-icon">⌂</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Reporte de pernocta</h1><p>Formulario diario para tiendas habilitadas: “Sin novedad” o detalle de la incidencia, con foto de la parte externa. CECOM Nacional lo visualizará en todas las tiendas.</p><span class="status-tag">Pendiente de implementar</span></section>
+          <section class="page placeholder-page" id="page-registros"><div class="placeholder-icon">＋</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Nuevo registro</h1><p>Formularios diarios sencillos para conteo, hurtos, consumos, arqueos, valijas y control final.</p><span class="status-tag">Pendiente de implementar</span></section>
+          <section class="page placeholder-page" id="page-historial"><div class="placeholder-icon">▤</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Historial y exportaciones</h1><p>Consulta de registros por fecha, región, tienda e indicador, con exportación de los resultados filtrados.</p><span class="status-tag">Pendiente de implementar</span></section>
+          <section class="page placeholder-page" id="page-usuarios"><div class="placeholder-icon">♙</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Usuarios y permisos</h1><p>Propuesta de roles: administrador, coordinador, supervisor, operador y CECOM Nacional de solo consulta.</p><span class="status-tag">Pendiente de implementar</span></section>
+          <footer class="footer-note">Prototipo de interfaz · datos ficticios · no cargar información corporativa real</footer>
+        </main>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,2 +1,27 @@
-# rio-gestion-supermercados
-Prototipo inicial de gestión y prevención para la cadena de supermercados Río.
+# Río Gestión — prototipo
+
+Prototipo estático y adaptable para revisar la experiencia visual de la plataforma de gestión de tiendas.
+
+## Probar en local
+
+Abre `index.html` en un navegador o inicia un servidor estático desde esta carpeta:
+
+```sh
+python3 -m http.server 4173
+```
+
+Después visita `http://localhost:4173`.
+
+## Qué incluye
+
+- Resumen con filtros de fecha, región y tienda.
+- Vista de afluencia por día, semana o mes, con exportación CSV.
+- Formulario semanal de gasoil y cálculo del porcentaje disponible.
+- Navegación adaptable con menú desplegable para móvil.
+- Pantallas de referencia para pernocta, registros, historial y usuarios.
+
+## Limitaciones importantes
+
+Este repositorio es solo un prototipo de interfaz. Los indicadores y registros precargados son **datos ficticios**. Los reportes de gasoil que se envían en la demostración se guardan en el almacenamiento local del navegador: no se sincronizan entre equipos y no son un registro corporativo.
+
+No hay autenticación, permisos reales, base de datos, notificaciones, almacenamiento seguro de fotos, auditoría ni servicio de producción. No cargar información personal, de empleados, clientes, seguridad o de operación real. Antes de usar la plataforma en la empresa se deben implementar y validar esos componentes en un entorno autorizado.
