@@ -31,7 +31,7 @@ El archivo `supabase/setup.sql` crea la estructura inicial de regiones, tiendas,
 2. Pega el contenido completo de `supabase/setup.sql` y ejecuta.
 3. Después crea los usuarios de prueba en Authentication y sus perfiles en la tabla `profiles`.
 4. Mantén las claves Secret/Service Role fuera del navegador y del repositorio.
-5. Si ya ejecutaste una versión anterior, vuelve a ejecutar el `setup.sql` actualizado para agregar el cargo y las metas de inspectores; el script conserva los turnos existentes.
+5. Si ya ejecutaste una versión anterior, vuelve a ejecutar el `setup.sql` actualizado para agregar metas de inspectores, presencia y bitácora; el script conserva los turnos existentes.
 
 ## Qué incluye
 
@@ -39,6 +39,7 @@ El archivo `supabase/setup.sql` crea la estructura inicial de regiones, tiendas,
 - Vista de afluencia por día, semana o mes, con exportación CSV.
 - Formulario semanal de gasoil y cálculo del porcentaje disponible.
 - Prototipo de turnos para inspectores, operadores y supervisores, metas por tienda/horario configurables por el administrador y asistencia; los datos se guardan solo localmente en el navegador.
+- Esquema Supabase preparado para presencia reciente, eventos de inicio de sesión y bitácora de cambios de perfiles, turnos y metas; falta conectar la autenticación y las actualizaciones en vivo a la aplicación.
 - Navegación adaptable con menú lateral plegable en escritorio y desplegable en móvil.
 - Pantallas de referencia para pernocta, registros, historial y usuarios.
 
@@ -46,4 +47,4 @@ El archivo `supabase/setup.sql` crea la estructura inicial de regiones, tiendas,
 
 Este repositorio es solo un prototipo de interfaz. Los indicadores y registros precargados son **datos ficticios**. Los reportes de gasoil, turnos y metas de demostración se guardan en el almacenamiento local del navegador: no se sincronizan entre equipos y no son un registro corporativo. El botón "Reiniciar demo a cero" borra únicamente los turnos, asistencias y metas guardados localmente en ese navegador; no borra el catálogo de tiendas ni datos de Supabase.
 
-No hay autenticación, permisos reales, base de datos, notificaciones, almacenamiento seguro de fotos, auditoría ni servicio de producción. No cargar información personal, de empleados, clientes, seguridad o de operación real. Antes de usar la plataforma en la empresa se deben implementar y validar esos componentes en un entorno autorizado.
+El esquema Supabase incluye tablas y políticas para los módulos descritos, pero la página publicada todavía no está conectada a ellas: faltan el inicio de sesión, la sincronización de registros y la pantalla de presencia/actividad. No cargar información personal, de empleados, clientes, seguridad o de operación real hasta terminar y probar esa conexión en un entorno autorizado.
