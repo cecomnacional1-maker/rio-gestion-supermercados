@@ -23,6 +23,15 @@ Este prototipo estático puede publicarse conectando el repositorio privado a Ne
 
 La publicación será accesible por Internet. En esta etapa solo debe mostrar datos ficticios: todavía no hay inicio de sesión ni base de datos segura.
 
+## Preparar Supabase
+
+El archivo `supabase/setup.sql` crea la estructura inicial de regiones, tiendas, perfiles y turnos.
+
+1. En Supabase abre `SQL Editor`.
+2. Pega el contenido completo de `supabase/setup.sql` y ejecuta.
+3. Después crea los usuarios de prueba en Authentication y sus perfiles en la tabla `profiles`.
+4. Mantén las claves Secret/Service Role fuera del navegador y del repositorio.
+
 ## Qué incluye
 
 - Resumen con conteo de clientes, monto recuperado, casos de hurto, tienda con más casos y tienda con mayor monto recuperado; filtros por fecha, región y tienda.
