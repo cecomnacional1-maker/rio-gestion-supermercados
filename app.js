@@ -315,47 +315,99 @@ function applyRolePermissions() {
 }
 
 async function loadCatalogs() {
-  const [{ data: regions }, { data: stores }] = await Promise.all([
+  const [
+    { data: regions, error: regionsError },
+    { data: stores, error: storesError },
+  ] = await Promise.all([
     sb.from("regions").select("*").order("id"),
     sb.from("stores").select("*").order("name"),
   ]);
-  state.regions = regions || [];
-  state.stores = stores || [];
-
-  const role = state.profile.role;
-  if (["admin", "cecom"].includes(role)) {
-    state.visibleStores = [...state.stores];
-  } else if (role === "coordinator") {
-    state.visibleStores = state.stores.filter((s) => s.region_id === state.profile.region_id);
-  } else {
-    state.visibleStores = state.stores.filter((s) => s.id === state.profile.store_id);
+  if (regionsError || storesError) {
+    const error = regionsError || storesError;
+    console.error("Error cargando regiones o tiendas:", error);
+    state.regions = [];
+    state.stores = [];
+    state.visibleStores = [];
+    showToast("No se pudo cargar tu alcance de tiendas. Actualiza la página.");
+    populateSelects();
+    return;
   }
 
+  const role = state.profile.role;
+  const catalogStores = stores || [];
+  if (["admin", "cecom"].includes(role)) {
+    state.visibleStores = [...catalogStores];
+  } else if (role === "coordinator") {
+    state.visibleStores = catalogStores.filter(
+      (s) => String(s.region_id) === String(state.profile.region_id)
+    );
+  } else {
+    state.visibleStores = catalogStores.filter(
+      (s) => String(s.id) === String(state.profile.store_id)
+    );
+  }
+
+  state.regions = regions || [];
+  // Keep all client-side store lookups inside the authenticated user's scope.
+  state.stores = [...state.visibleStores];
   populateSelects();
 }
 
+function getStoresForRegion(regionId = "") {
+  if (!regionId) return state.visibleStores;
+  return state.visibleStores.filter(
+    (store) => String(store.region_id) === String(regionId)
+  );
+}
+
+function populateStoreFilter(selectId, regionSelectId) {
+  const select = $(selectId);
+  if (!select) return;
+
+  const selectedStoreId = select.value;
+  const stores = getStoresForRegion($(regionSelectId)?.value || "");
+  select.innerHTML =
+    `<option value="">Todas</option>` +
+    stores.map((store) => `<option value="${store.id}">${store.name}</option>`).join("");
+
+  if (stores.some((store) => String(store.id) === selectedStoreId)) {
+    select.value = selectedStoreId;
+  }
+}
+
 function populateSelects() {
+  const isNational = ["admin", "cecom"].includes(state.profile?.role);
+  const fixedRegionId =
+    state.profile?.region_id ??
+    state.visibleStores[0]?.region_id ??
+    "";
+  const availableRegions = isNational
+    ? state.regions
+    : state.regions.filter((region) => String(region.id) === String(fixedRegionId));
   const regionOptions =
     `<option value="">Todas</option>` +
-    state.regions.map((r) => `<option value="${r.id}">${r.name}</option>`).join("");
+    availableRegions.map((r) => `<option value="${r.id}">${r.name}</option>`).join("");
 
   ["dashboardRegion", "regionFilter", "scheduleRegionFilter", "newRegion"].forEach((id) => {
     const el = $(id);
-    if (el) el.innerHTML = regionOptions;
+    if (el) {
+      el.innerHTML = regionOptions;
+      if (!isNational && fixedRegionId) {
+        el.value = String(fixedRegionId);
+        el.disabled = true;
+      } else {
+        el.disabled = false;
+      }
+    }
   });
-
-  const storeOptionsAll =
-    `<option value="">Todas</option>` +
-    state.visibleStores.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
 
   const storeOptionsReq = state.visibleStores
     .map((s) => `<option value="${s.id}">${s.name}</option>`)
     .join("");
 
-  ["dashboardStore", "storeFilter", "scheduleStoreFilter"].forEach((id) => {
-    const el = $(id);
-    if (el) el.innerHTML = storeOptionsAll;
-  });
+  populateStoreFilter("dashboardStore", "dashboardRegion");
+  populateStoreFilter("storeFilter", "regionFilter");
+  populateStoreFilter("scheduleStoreFilter", "scheduleRegionFilter");
 
   ["fuelStore", "staffStoreSelect", "cfStore", "newStore"].forEach((id) => {
     const el = $(id);
@@ -830,7 +882,7 @@ window.refreshDashboardIndicators = async () => {
     totalClientes += nums.slice(0, 5).reduce((a, b) => a + b, 0);
   });
 
-  const totalTiendas = state.visibleStores?.length || state.stores?.length || 24;
+  const totalTiendas = state.visibleStores.length;
   if ($("dashTotal")) $("dashTotal").textContent = formatNum(totalClientes);
   if ($("dashCoverage")) $("dashCoverage").textContent = `${cliLatest.size} / ${totalTiendas}`;
 
@@ -1160,7 +1212,28 @@ function bindEvents() {
 
   $("refreshScheduleBtn")?.addEventListener("click", loadScheduleModule);
   $("scheduleViewDate")?.addEventListener("change", loadScheduleModule);
-  $("scheduleRegionFilter")?.addEventListener("change", renderScheduleTable);
+  $("dashboardRegion")?.addEventListener("change", () =>
+    populateStoreFilter("dashboardStore", "dashboardRegion")
+  );
+  $("regionFilter")?.addEventListener("change", () =>
+    populateStoreFilter("storeFilter", "regionFilter")
+  );
+  $("scheduleRegionFilter")?.addEventListener("change", () => {
+    populateStoreFilter("scheduleStoreFilter", "scheduleRegionFilter");
+    renderScheduleTable();
+  });
+  $("newRegion")?.addEventListener("change", () => {
+    const select = $("newStore");
+    if (!select) return;
+    const selectedStoreId = select.value;
+    const stores = getStoresForRegion($("newRegion")?.value || "");
+    select.innerHTML = stores
+      .map((store) => `<option value="${store.id}">${store.name}</option>`)
+      .join("");
+    if (stores.some((store) => String(store.id) === selectedStoreId)) {
+      select.value = selectedStoreId;
+    }
+  });
   $("scheduleStoreFilter")?.addEventListener("change", renderScheduleTable);
 
   $("scheduleStaffForm")?.addEventListener("submit", async (e) => {
@@ -1347,17 +1420,7 @@ function bindEvents() {
     const sel = document.getElementById("dynStoreSelect");
     if (!sel) return;
 
-    const list = Array.isArray(state.visibleStores) && state.visibleStores.length ? state.visibleStores : state.stores;
-    if (Array.isArray(list) && list.length) {
-      storesCache = list;
-    } else {
-      const { data, error } = await sb.from("stores").select("id,name,region_id").order("name");
-      if (error) {
-        setStatusNotice("Error en stores: " + error.message, true);
-        return;
-      }
-      storesCache = data || [];
-    }
+    storesCache = [...state.visibleStores];
 
     sel.innerHTML =
       '<option value="">Selecciona una tienda...</option>' +
