@@ -52,6 +52,12 @@ const FORMAT_META = {
     subtitle: "Control de consumos internos y externos.",
     summaryTitle: "Últimos consumos por tienda",
   },
+  "REC-FIN": {
+    eyebrow: "CONTROL FINAL · RECUPERACIONES",
+    title: "Recuperación en control final",
+    subtitle: "Registro de montos recuperados ($ / Bs) y cierre de control final por tienda.",
+    summaryTitle: "Últimas recuperaciones por tienda",
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -673,7 +679,7 @@ window.refreshDashboardIndicators = async () => {
   const { data: tpls } = await sb
     .from("form_templates")
     .select("id, code")
-    .in("code", ["CLI-CNT", "HUR-REG", "ARQ-PMV"]);
+    .in("code", ["CLI-CNT", "HUR-REG", "REC-FIN", "ARQ-PMV"]);
 
   if (!tpls?.length) return;
   const idByCode = Object.fromEntries(tpls.map((t) => [t.code, t.id]));
@@ -732,9 +738,12 @@ window.refreshDashboardIndicators = async () => {
     $("dashArqStatus").textContent = arqOpen.length === 0 ? "Visual al día" : `${arqOpen.length} en visual`;
   }
 
-  // 3. Control final: Hurtos y Recuperación
+  // 3. Control final: Hurtos y Recuperación (HUR-REG + REC-FIN)
   const hurRows = rows.filter(
     (r) => r.template_id === idByCode["HUR-REG"] && visibleIds.has(Number(r.store_id))
+  );
+  const recRows = rows.filter(
+    (r) => r.template_id === idByCode["REC-FIN"] && visibleIds.has(Number(r.store_id))
   );
 
   let totalCases = 0;
@@ -745,12 +754,10 @@ window.refreshDashboardIndicators = async () => {
   const extractHurtoMetrics = (ans = {}) => {
     let cases = 0;
     let recovered = 0;
-
     for (const [k, v] of Object.entries(ans)) {
       const kl = String(k).toLowerCase();
       const num = Number(v);
       if (Number.isNaN(num)) continue;
-
       if (kl.includes("recup") || kl.includes("monto") || kl.includes("usd") || kl.includes("bs") || kl.includes("total")) {
         recovered += num;
       } else if (kl.includes("caso") || kl.includes("cant") || kl.includes("art") || kl.includes("hurt")) {
@@ -768,6 +775,16 @@ window.refreshDashboardIndicators = async () => {
     totalRecovered += recovered;
     casesByStore.set(sid, (casesByStore.get(sid) || 0) + cases);
     recoveryByStore.set(sid, (recoveryByStore.get(sid) || 0) + recovered);
+  });
+
+  recRows.forEach((r) => {
+    const sid = Number(r.store_id);
+    const ans = r.answers_json || {};
+    const usd = Number(ans.monto_recuperado_usd ?? ans.recuperacion_usd ?? ans.monto ?? 0) || 0;
+    const bs = Number(ans.monto_recuperado_bs ?? ans.recuperacion_bs ?? 0) || 0;
+    const recVal = usd > 0 ? usd : bs;
+    totalRecovered += recVal;
+    recoveryByStore.set(sid, (recoveryByStore.get(sid) || 0) + recVal);
   });
 
   const topCasesEntry = Array.from(casesByStore.entries()).sort((a, b) => b[1] - a[1])[0];
@@ -1013,7 +1030,7 @@ function bindEvents() {
 
 /* === MÓDULO DINÁMICO: FORMATOS OPERATIVOS (SUPABASE) === */
 (() => {
-  const TARGET_CODES = ["CLI-CNT", "HUR-REG", "CON-REG"];
+  const TARGET_CODES = ["CLI-CNT", "HUR-REG", "CON-REG", "REC-FIN"];
   let templatesCache = [];
   let activeCode = "CLI-CNT";
   let storesCache = [];
@@ -1124,12 +1141,14 @@ function bindEvents() {
         const labelText = getMilitaryLabel(tpl.code, f, idx, fields.length);
 
         if (f.type === "select") {
+          const opts = Array.isArray(f.options) && f.options.length
+            ? f.options
+            : ["Retiro Parcial", "Cierre Valija"];
           return `
             <label class="field-label">
               <span>${(f.label || f.key).toUpperCase()}</span>
               <select name="${f.key}" required>
-                <option value="Retiro Parcial">Retiro Parcial</option>
-                <option value="Cierre Valija">Cierre Valija</option>
+                ${opts.map((o) => `<option value="${o}">${o}</option>`).join("")}
               </select>
             </label>`;
         }
@@ -1270,6 +1289,9 @@ function bindEvents() {
         const code = btn.dataset.code;
         if (!code) return;
         activeCode = code;
+        document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => {
+          b.classList.toggle("active", b.dataset.code === code);
+        });
         const tpl = templatesCache.find((t) => t.code === code);
         if (tpl) renderFields(tpl);
         setActiveNav("registros", activeCode);
@@ -1282,6 +1304,9 @@ function bindEvents() {
         const code = btn.dataset.template;
         if (!code) return;
         activeCode = code;
+        document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => {
+          b.classList.toggle("active", b.dataset.code === code);
+        });
         const tpl = templatesCache.find((t) => t.code === code);
         if (tpl) renderFields(tpl);
         setActiveNav("registros", activeCode);
