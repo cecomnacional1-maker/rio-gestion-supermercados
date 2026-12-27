@@ -68,9 +68,12 @@ function playBeep() {
 }
 
 function startAlarmUI(title, message) {
-  $("alarmTitle").textContent = title || "Recordatorio de control semanal (Lunes)";
-  $("alarmMessage").textContent = message || "Hay pendientes por reportar en las tiendas.";
-  $("alarmBanner").classList.add("show");
+  const titleEl = $("alarmTitle");
+  const msgEl = $("alarmMessage");
+  const banner = $("alarmBanner");
+  if (titleEl) titleEl.textContent = title || "Recordatorio de control semanal (Lunes)";
+  if (msgEl) msgEl.textContent = message || "Hay pendientes por reportar en las tiendas.";
+  if (banner) banner.classList.add("show");
   if (!state.alarmInterval) {
     playBeep();
     state.alarmInterval = setInterval(playBeep, 5000);
@@ -82,7 +85,7 @@ function stopAlarmUI() {
     clearInterval(state.alarmInterval);
     state.alarmInterval = null;
   }
-  $("alarmBanner").classList.remove("show");
+  $("alarmBanner")?.classList.remove("show");
 }
 
 function switchPage(pageId) {
@@ -141,7 +144,7 @@ function applyRolePermissions() {
 
   const isMonday = new Date().getDay() === 1;
   if (isMonday && ["admin", "cecom", "operator", "supervisor", "coordinator"].includes(role)) {
-    $("alarmBanner").classList.add("show");
+    $("alarmBanner")?.classList.add("show");
   }
 }
 
@@ -330,34 +333,51 @@ function subscribeAlarms() {
     .subscribe();
 }
 
+let bootstrapping = false;
+
 async function bootstrapSession(session) {
-  if (!session) {
-    $("authOverlay").classList.remove("hidden");
-    return;
-  }
+  if (bootstrapping) return;
+  bootstrapping = true;
+  try {
+    if (!session) {
+      $("authOverlay")?.classList.remove("hidden");
+      return;
+    }
 
-  state.user = session.user;
-  const { data: profile, error } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+    state.user = session.user;
+    const { data: profile, error } = await sb
+      .from("profiles")
+      .select("*")
+      .eq("id", session.user.id)
+      .maybeSingle();
 
-  if (error || !profile || !profile.active) {
-    await sb.auth.signOut();
-    $("loginError").textContent = "Perfil inactivo o sin permisos.";
-    $("authOverlay").classList.remove("hidden");
-    return;
-  }
+    if (error || !profile || !profile.active) {
+      console.error("Error de perfil:", error, profile);
+      await sb.auth.signOut();
+      if ($("loginError")) {
+        $("loginError").textContent = error
+          ? `Error consultando perfil: ${error.message}`
+          : "Perfil inactivo o sin permisos.";
+      }
+      $("authOverlay")?.classList.remove("hidden");
+      return;
+    }
 
-  state.profile = profile;
-  $("authOverlay").classList.add("hidden");
-  applyRolePermissions();
-  await loadCatalogs();
-  await Promise.all([loadUsers(), loadFuelLogs()]);
-  subscribeAlarms();
+    state.profile = profile;
+    $("authOverlay")?.classList.add("hidden");
+    applyRolePermissions();
+    await loadCatalogs();
+    await Promise.all([loadUsers(), loadFuelLogs()]);
+    subscribeAlarms();
 
-  if (typeof window.initDynamicFormatsModule === "function") {
-    await window.initDynamicFormatsModule();
-  }
-  if (typeof window.refreshValijasModule === "function") {
-    await window.refreshValijasModule();
+    if (typeof window.initDynamicFormatsModule === "function") {
+      await window.initDynamicFormatsModule();
+    }
+    if (typeof window.refreshValijasModule === "function") {
+      await window.refreshValijasModule();
+    }
+  } finally {
+    bootstrapping = false;
   }
 }
 
@@ -374,20 +394,21 @@ function bindEvents() {
 
   $("loginForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    $("loginError").textContent = "";
+    if ($("loginError")) $("loginError").textContent = "";
     const username = $("loginUsername").value.trim().toLowerCase();
     const password = $("loginPassword").value;
     const email = username.includes("@") ? username : `${username}@rio.local`;
 
-    $("loginSubmit").disabled = true;
+    const submitBtn = $("loginSubmit");
+    if (submitBtn) submitBtn.disabled = true;
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
-    $("loginSubmit").disabled = false;
+    if (submitBtn) submitBtn.disabled = false;
 
     if (error) {
-      $("loginError").textContent = "Usuario o contraseña incorrectos.";
+      if ($("loginError")) $("loginError").textContent = `Acceso denegado: ${error.message}`;
       return;
     }
-    bootstrapSession(data.session);
+    await bootstrapSession(data.session);
   });
 
   $("logoutBtn")?.addEventListener("click", async () => {
@@ -1010,8 +1031,18 @@ function bindEvents() {
   document.addEventListener("DOMContentLoaded", bindValijas);
 })();
 
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === "SIGNED_OUT") {
+    state.user = null;
+    state.profile = null;
+    $("authOverlay")?.classList.remove("hidden");
+  } else if (session && !state.profile) {
+    bootstrapSession(session);
+  }
+});
+
 document.addEventListener("DOMContentLoaded", async () => {
   bindEvents();
   const { data } = await sb.auth.getSession();
-  bootstrapSession(data.session);
+  await bootstrapSession(data.session);
 });
