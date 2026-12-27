@@ -94,6 +94,12 @@ h2 { margin: 0; font: 700 13px "Segoe UI", Arial, sans-serif; }
 .select-wrap select:focus, .filter-strip select:focus, .filter-strip input:focus, .field-label input:focus { border-color: #69a79b; box-shadow: 0 0 0 3px rgba(23, 107, 102, .08); }
 .compact-select { width: 156px; }
 .filter-strip { display: grid; grid-template-columns: 1fr 1fr 1fr auto; align-items: end; gap: 12px; margin-bottom: 17px; padding: 14px; border: 1px solid #edf1f0; border-radius: 11px; background: #fff; }
+.history-filters { grid-template-columns: repeat(3, minmax(130px, 1fr)); }
+.history-notice { margin-bottom: 14px; padding: 11px 14px; border: 1px solid #dce8e4; border-radius: 9px; background: var(--mint); color: var(--deep); font-size: 12px; }
+.history-panel { margin-bottom: 16px; }
+.history-limitation { margin: -6px 0 14px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.history-panel td.history-detail { min-width: 240px; max-width: 460px; white-space: normal; overflow-wrap: anywhere; }
+.history-filters .button { min-height: 39px; }
 .filter-strip label, .field-label { display: grid; gap: 6px; color: #82939a; font-size: 9px; font-weight: 700; letter-spacing: .55px; }
 .button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 39px; padding: 0 16px; border: 0; border-radius: 8px; font-size: 11px; font-weight: 700; transition: transform .12s, box-shadow .12s; }
 .button:hover { transform: translateY(-1px); }
@@ -244,9 +250,10 @@ td strong { color: var(--ink); font-weight: 700; }
   .page-heading { align-items: flex-start; }
   h1 { font-size: 21px; }
   .subtitle { line-height: 1.5; }
-  .filter-strip, .afluencia-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 11px; }
+  .filter-strip, .afluencia-filters, .history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 11px; }
   .filter-strip > .button { grid-column: 1 / -1; }
   .afluencia-filters .button { grid-column: 1 / -1; }
+  .history-filters .button { grid-column: 1 / -1; }
   .filter-strip label span { font-size: 8px; }
   .content-grid, .afluencia-content, .fuel-layout, .schedule-layout { grid-template-columns: minmax(0, 1fr); }
   .metric-grid { gap: 8px; }
