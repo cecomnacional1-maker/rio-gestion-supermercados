@@ -231,9 +231,9 @@ function renderTrendChart(svgId, labelsId, yAxisId, points, height = 205) {
     const path = coordinates.map((point) => `${point.x},${point.y}`).join(" ");
     svg.innerHTML =
       `<line x1="0" y1="${bottom}" x2="${chartWidth}" y2="${bottom}" stroke="#e6eeec" />` +
-      `<polyline points="${path}" fill="none" stroke="#39a978" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` +
+      `<polyline points="${path}" fill="none" stroke="var(--teal)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` +
       coordinates
-        .map((point) => `<circle cx="${point.x}" cy="${point.y}" r="4" fill="#176b66" />`)
+        .map((point) => `<circle cx="${point.x}" cy="${point.y}" r="4" fill="var(--teal)" />`)
         .join("");
   }
 
@@ -417,6 +417,12 @@ function canEditSchedule() {
 
 function applyRolePermissions() {
   const role = state.profile.role;
+  document.documentElement.dataset.role = role;
+  const themeColor = getComputedStyle(document.documentElement)
+    .getPropertyValue("--deep")
+    .trim();
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColor);
+
   const userNameEl = $("userName");
   const userScopeEl = $("userScope");
   const avatarEl = $("userAvatar");
@@ -2023,8 +2029,8 @@ function bindEvents() {
       metaEl.parentElement.appendChild(notice);
     }
     if (notice) {
-      notice.style.background = isError ? "#fdecec" : "#eef6f7";
-      notice.style.color = isError ? "#991b1b" : "#103b46";
+      notice.style.background = isError ? "#fdecec" : "var(--mint)";
+      notice.style.color = isError ? "#991b1b" : "var(--deep)";
       notice.textContent = msg;
     }
   }
