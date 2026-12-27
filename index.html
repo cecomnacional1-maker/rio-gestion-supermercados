@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=28" />
+    <link rel="stylesheet" href="./styles.css?v=29" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -635,7 +635,48 @@
             </div>
           </section>
 
-          <section class="page placeholder-page" id="page-historial"><div class="placeholder-icon">▤</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Historial y exportaciones</h1><p>Pendiente de implementar.</p></section>
+          <section class="page" id="page-historial">
+            <div class="page-heading">
+              <div>
+                <p class="eyebrow">CONSULTA Y DESCARGA</p>
+                <h1>Historial y exportaciones</h1>
+                <p class="subtitle">Filtra los registros por fechas, módulo, región y tienda antes de descargarlos.</p>
+              </div>
+              <button class="button button-soft" id="historyRefreshBtn" type="button">Actualizar</button>
+            </div>
+            <div class="filter-strip history-filters">
+              <label><span>DESDE</span><input id="historyDateFrom" type="date" /></label>
+              <label><span>HASTA</span><input id="historyDateTo" type="date" /></label>
+              <label><span>MÓDULO</span>
+                <select id="historyModule">
+                  <option value="all">Todos los disponibles</option>
+                  <option value="CLI-CNT">Afluencia</option>
+                  <option value="HUR-REG">Control de hurtos</option>
+                  <option value="CON-REG">Consumos</option>
+                  <option value="FUEL">Gasoil</option>
+                </select>
+              </label>
+              <label><span>REGIÓN</span><select id="historyRegion"></select></label>
+              <label><span>TIENDA</span><select id="historyStore"></select></label>
+              <button class="button button-primary" id="historyApplyBtn" type="button">Aplicar filtros</button>
+            </div>
+            <div class="history-notice" role="status" id="historyStatus">
+              Selecciona los filtros y pulsa “Aplicar filtros” para consultar los registros.
+            </div>
+            <article class="panel history-panel">
+              <div class="panel-heading">
+                <div><h2>Registros encontrados</h2><p id="historyResultMeta">Vista previa de los datos filtrados</p></div>
+                <button class="button button-primary" id="historyExportBtn" type="button" disabled>Descargar para Excel (.csv)</button>
+              </div>
+              <p class="history-limitation">La exportación incluye afluencia, hurtos, consumos y gasoil disponibles en esta versión. Arqueos y valijas aún no guardan datos desde estos archivos.</p>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Fecha</th><th>Módulo</th><th>Región</th><th>Tienda</th><th>Estado</th><th>Litros</th><th>Detalle</th></tr></thead>
+                  <tbody id="historyTable"><tr><td colspan="7">Aplica filtros para ver registros.</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
         </main>
       </div>
     </div>
@@ -644,6 +685,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=30"></script>
+    <script charset="utf-8" src="./app.js?v=31"></script>
   </body>
 </html>
