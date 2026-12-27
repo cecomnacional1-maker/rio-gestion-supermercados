@@ -181,10 +181,6 @@ function todayISO() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function localISODate(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
 function formatNum(n) {
   return new Intl.NumberFormat("es-VE").format(Number(n || 0));
 }
@@ -561,14 +557,6 @@ function populateHistoryFilters() {
   }
   populateHistoryStoreFilter();
 
-  const from = $("historyDateFrom");
-  const to = $("historyDateTo");
-  if (from && !from.value) {
-    const start = new Date();
-    start.setDate(start.getDate() - 30);
-    from.value = localISODate(start);
-  }
-  if (to && !to.value) to.value = localISODate(new Date());
 }
 
 function populateHistoryStoreFilter() {
@@ -643,9 +631,18 @@ async function loadHistoryModule() {
   const selectedModule = $("historyModule")?.value || "all";
   const regionId = $("historyRegion")?.value || "";
   const selectedStoreId = $("historyStore")?.value || "";
+  state.historyRows = [];
+  exportButton.disabled = true;
+  $("historyDownloadFallbackWrap")?.setAttribute("hidden", "");
+  if (state.historyDownloadUrl) {
+    URL.revokeObjectURL(state.historyDownloadUrl);
+    state.historyDownloadUrl = "";
+  }
 
   if (fromDate && toDate && fromDate > toDate) {
     status.textContent = "La fecha “Desde” no puede ser posterior a “Hasta”.";
+    if (meta) meta.textContent = "Rango de fechas inválido";
+    renderHistoryRows([]);
     return;
   }
 
@@ -764,7 +761,7 @@ async function loadHistoryModule() {
     exportButton.disabled = resultRows.length === 0;
     status.textContent = resultRows.length
       ? `Se encontraron ${resultRows.length.toLocaleString("es-VE")} registros. La descarga incluirá todos los resultados y respetará tu alcance de tiendas.`
-      : "No hay registros para los filtros elegidos.";
+      : "No se encontraron registros con esos filtros. Deja las fechas vacías o amplía el rango para buscar en todo el historial.";
   } catch (error) {
     console.error("Error consultando historial:", error);
     status.textContent = `No se pudo consultar el historial: ${error.message || error}`;
