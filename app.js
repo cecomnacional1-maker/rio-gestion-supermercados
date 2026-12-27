@@ -45,18 +45,6 @@ const FORMAT_META = {
     subtitle: "Control de consumos internos y externos.",
     summaryTitle: "Últimos consumos por tienda",
   },
-  "ARQ-PMV": {
-    eyebrow: "CAJA · CONCILIACIÓN",
-    title: "Arqueos y Pago Móvil",
-    subtitle: "Cuadres de caja y verificaciones de Pago Móvil.",
-    summaryTitle: "Últimos arqueos por tienda",
-  },
-  "EGR-CTL": {
-    eyebrow: "CIERRE OPERATIVO · PRIORITARIO",
-    title: "Control final / egreso",
-    subtitle: "Validación de salida, novedades de cierre y conformidad de tienda.",
-    summaryTitle: "Cierres / egresos por tienda",
-  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -142,6 +130,9 @@ function switchPage(pageId, templateCode = "") {
 
   if (pageId === "valijas" && typeof window.refreshValijasModule === "function") {
     window.refreshValijasModule();
+  }
+  if (pageId === "arqueos" && typeof window.refreshArqueosModule === "function") {
+    window.refreshArqueosModule();
   }
   if (pageId === "dashboard" && typeof window.refreshDashboardIndicators === "function") {
     window.refreshDashboardIndicators();
@@ -383,7 +374,7 @@ window.refreshDashboardIndicators = async () => {
   const { data: tpls } = await sb
     .from("form_templates")
     .select("id, code")
-    .in("code", ["CLI-CNT", "HUR-REG", "EGR-CTL"]);
+    .in("code", ["CLI-CNT", "HUR-REG", "ARQ-PMV"]);
 
   if (!tpls?.length) return;
   const idByCode = Object.fromEntries(tpls.map((t) => [t.code, t.id]));
@@ -391,7 +382,7 @@ window.refreshDashboardIndicators = async () => {
 
   const { data: subs } = await sb
     .from("form_submissions")
-    .select("template_id, store_id, answers_json, created_at")
+    .select("template_id, store_id, status, answers_json, created_at")
     .in("template_id", ids)
     .order("created_at", { ascending: false })
     .limit(300);
@@ -425,19 +416,18 @@ window.refreshDashboardIndicators = async () => {
   if ($("dashTotal")) $("dashTotal").textContent = formatNum(totalClientes);
   if ($("dashCoverage")) $("dashCoverage").textContent = `${cliLatest.size} / ${totalTiendas}`;
 
-  const egrRows = rows.filter((r) => r.template_id === idByCode["EGR-CTL"]);
-  const egrStores = new Set(egrRows.map((r) => Number(r.store_id)));
-  const lastEgr = egrRows[0];
+  const arqRows = rows.filter((r) => r.template_id === idByCode["ARQ-PMV"]);
+  const arqOpen = arqRows.filter((r) => r.status === "abierto");
+  const lastArq = arqRows[0];
 
-  if ($("dashEgrCount")) $("dashEgrCount").textContent = `${egrStores.size} tiendas`;
-  if ($("dashEgrLastStore")) {
-    $("dashEgrLastStore").textContent = lastEgr
-      ? storeMap.get(Number(lastEgr.store_id)) || `Tienda ${lastEgr.store_id}`
-      : "Sin cierre";
+  if ($("dashArqOpen")) $("dashArqOpen").textContent = `${arqOpen.length}`;
+  if ($("dashArqLastStore")) {
+    $("dashArqLastStore").textContent = lastArq
+      ? storeMap.get(Number(lastArq.store_id)) || `Tienda ${lastArq.store_id}`
+      : "Sin arqueo";
   }
-  if ($("dashEgrStatus")) {
-    const pendientes = Math.max(0, totalTiendas - egrStores.size);
-    $("dashEgrStatus").textContent = pendientes === 0 ? "Cierres al día" : `${pendientes} pendientes`;
+  if ($("dashArqStatus")) {
+    $("dashArqStatus").textContent = arqOpen.length === 0 ? "Arqueos cuadrados" : `${arqOpen.length} por cuadrar`;
   }
 };
 
@@ -483,6 +473,9 @@ async function bootstrapSession(session) {
     }
     if (typeof window.refreshValijasModule === "function") {
       await window.refreshValijasModule();
+    }
+    if (typeof window.refreshArqueosModule === "function") {
+      await window.refreshArqueosModule();
     }
   } finally {
     bootstrapping = false;
@@ -602,9 +595,9 @@ function bindEvents() {
   if ($("shiftDate")) $("shiftDate").value = todayISO();
 }
 
-/* === MÓDULO DINÁMICO: 6 FORMATOS OPERATIVOS (SUPABASE) === */
+/* === MÓDULO DINÁMICO: FORMATOS OPERATIVOS (SUPABASE) === */
 (() => {
-  const TARGET_CODES = ["CLI-CNT", "HUR-REG", "CON-REG", "ARQ-PMV", "VAL-CTL", "EGR-CTL"];
+  const TARGET_CODES = ["CLI-CNT", "HUR-REG", "CON-REG"];
   let templatesCache = [];
   let activeCode = "CLI-CNT";
   let storesCache = [];
@@ -953,6 +946,213 @@ function bindEvents() {
   document.addEventListener("DOMContentLoaded", () => {
     bindDynamicEvents();
   });
+})();
+
+/* === MÓDULO ARQUEOS Y PAGO MÓVIL (2 PASOS: APERTURA + CIERRE) === */
+(() => {
+  let arqueosCache = [];
+  let arqTemplateId = null;
+
+  const fmt = (usd, bs) => `$${Number(usd || 0).toFixed(2)} / Bs ${Number(bs || 0).toFixed(2)}`;
+
+  async function ensureArqTemplate() {
+    if (arqTemplateId) return arqTemplateId;
+    const { data } = await sb.from("form_templates").select("id").eq("code", "ARQ-PMV").maybeSingle();
+    arqTemplateId = data?.id || null;
+    return arqTemplateId;
+  }
+
+  function fillArqStores() {
+    const sel = document.getElementById("arqStore");
+    if (!sel) return;
+    const list = state.visibleStores?.length ? state.visibleStores : state.stores || [];
+    sel.innerHTML = list.map((s) => `<option value="${s.id}" data-region="${s.region_id ?? ""}">${s.name}</option>`).join("");
+  }
+
+  function updateDiffPreview() {
+    const id = document.getElementById("arqPendingSelect")?.value;
+    const row = arqueosCache.find((v) => String(v.id) === String(id));
+    const preview = document.getElementById("arqDiffPreview");
+    if (!preview || !row) {
+      if (preview) preview.textContent = "";
+      return;
+    }
+    const a = row.answers_json || {};
+    const dUsd = Number(document.getElementById("arqCloseUsd").value || 0) - Number(a.init_usd || 0);
+    const dBs = Number(document.getElementById("arqCloseBs").value || 0) - Number(a.init_bs || 0);
+    const ok = Math.abs(dUsd) < 0.01 && Math.abs(dBs) < 0.01;
+    preview.style.color = ok ? "#0e6b4f" : "#b42318";
+    preview.textContent = ok
+      ? "CUADRADO: Diferencia $0.00 / Bs 0.00"
+      : `DESCUADRE: Diferencia $${dUsd.toFixed(2)} / Bs ${dBs.toFixed(2)}`;
+  }
+
+  async function loadArqueos() {
+    const tplId = await ensureArqTemplate();
+    const tbody = document.getElementById("arqueosHistoryTable");
+    const pendingSel = document.getElementById("arqPendingSelect");
+    if (!tplId) {
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5">No se encontró la plantilla ARQ-PMV.</td></tr>';
+      return;
+    }
+
+    const { data, error } = await sb
+      .from("form_submissions")
+      .select("id, store_id, status, answers_json, created_at")
+      .eq("template_id", tplId)
+      .order("created_at", { ascending: false })
+      .limit(30);
+
+    if (error) return showToast("Error cargando arqueos: " + error.message);
+    arqueosCache = data || [];
+
+    const storeName = (id) => (state.stores || []).find((s) => s.id === id)?.name || `Tienda ${id}`;
+    const abiertos = arqueosCache.filter((v) => v.status === "abierto");
+
+    if (pendingSel) {
+      pendingSel.innerHTML = abiertos.length
+        ? '<option value="">Selecciona un arqueo...</option>' +
+          abiertos
+            .map((v) => {
+              const a = v.answers_json || {};
+              return `<option value="${v.id}">${a.ref || "Sin ref."} · ${storeName(v.store_id)} (${fmt(a.init_usd, a.init_bs)})</option>`;
+            })
+            .join("")
+        : '<option value="">No hay arqueos abiertos</option>';
+    }
+
+    if (tbody) {
+      tbody.innerHTML = arqueosCache.length
+        ? arqueosCache
+            .map((v) => {
+              const a = v.answers_json || {};
+              const fin = a.close_usd !== undefined ? fmt(a.close_usd, a.close_bs) : "—";
+              const badge = v.status === "cuadrado" ? "Cuadrado" : v.status === "descuadre" ? "Descuadre" : "Abierto";
+              const cls = v.status === "cuadrado" ? "success" : "";
+              return `<tr>
+              <td><strong>${a.ref || "—"}</strong></td>
+              <td>${storeName(v.store_id)}</td>
+              <td>${fmt(a.init_usd, a.init_bs)}</td>
+              <td>${fin}</td>
+              <td><span class="status-tag ${cls}">${badge}</span></td>
+            </tr>`;
+            })
+            .join("")
+        : '<tr><td colspan="5">Sin arqueos registrados aún.</td></tr>';
+    }
+  }
+
+  function bindArqueos() {
+    document.querySelectorAll("#arqueoTabs [data-arqueo-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#arqueoTabs [data-arqueo-tab]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const isOpen = btn.dataset.arqueoTab === "apertura";
+        document.getElementById("arqueoTabApertura").style.display = isOpen ? "" : "none";
+        document.getElementById("arqueoTabCierre").style.display = isOpen ? "none" : "";
+      });
+    });
+
+    document.getElementById("refreshArqueosBtn")?.addEventListener("click", async () => {
+      fillArqStores();
+      await Promise.all([loadArqueos(), window.refreshDashboardIndicators()]);
+    });
+
+    document.getElementById("arqPendingSelect")?.addEventListener("change", (e) => {
+      const row = arqueosCache.find((v) => String(v.id) === String(e.target.value));
+      const box = document.getElementById("arqSelectedSummary");
+      if (!row) {
+        if (box) box.textContent = "Selecciona un arqueo pendiente para ver el monto inicial.";
+        return updateDiffPreview();
+      }
+      const a = row.answers_json || {};
+      if (box) box.textContent = `Inicial: ${fmt(a.init_usd, a.init_bs)} · Cajero: ${a.cajero || "—"}`;
+      document.getElementById("arqCloseUsd").value = a.init_usd ?? 0;
+      document.getElementById("arqCloseBs").value = a.init_bs ?? 0;
+      updateDiffPreview();
+    });
+
+    document.getElementById("arqCloseUsd")?.addEventListener("input", updateDiffPreview);
+    document.getElementById("arqCloseBs")?.addEventListener("input", updateDiffPreview);
+
+    document.getElementById("arqueoAperturaForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const tplId = await ensureArqTemplate();
+      if (!tplId) return showToast("No se encontró la plantilla ARQ-PMV.");
+      const sel = document.getElementById("arqStore");
+      const store_id = Number(sel.value);
+      const region_id = Number(sel.selectedOptions[0]?.dataset.region) || null;
+      const answers_json = {
+        ref: document.getElementById("arqRef").value.trim(),
+        init_usd: Number(document.getElementById("arqInitUsd").value || 0),
+        init_bs: Number(document.getElementById("arqInitBs").value || 0),
+        cajero: document.getElementById("arqCajero").value.trim(),
+        supervisor: document.getElementById("arqSupervisor").value.trim(),
+        obs_open: document.getElementById("arqObsOpen").value.trim(),
+        open_at: new Date().toISOString(),
+      };
+      const { error } = await sb.from("form_submissions").insert({
+        template_id: tplId,
+        region_id,
+        store_id,
+        submitted_by: state.profile?.id || null,
+        status: "abierto",
+        answers_json,
+      });
+      if (error) return showToast("Error: " + error.message);
+      e.target.reset();
+      showToast("Arqueo registrado (Abierto).");
+      await Promise.all([loadArqueos(), window.refreshDashboardIndicators()]);
+    });
+
+    document.getElementById("arqueoCierreForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("arqPendingSelect").value;
+      const row = arqueosCache.find((v) => String(v.id) === String(id));
+      if (!row) return showToast("Selecciona un arqueo abierto.");
+
+      const a = { ...(row.answers_json || {}) };
+      const closeUsd = Number(document.getElementById("arqCloseUsd").value || 0);
+      const closeBs = Number(document.getElementById("arqCloseBs").value || 0);
+      const diffUsd = Number((closeUsd - Number(a.init_usd || 0)).toFixed(2));
+      const diffBs = Number((closeBs - Number(a.init_bs || 0)).toFixed(2));
+      const ok = Math.abs(diffUsd) < 0.01 && Math.abs(diffBs) < 0.01;
+
+      const updated = {
+        ...a,
+        close_usd: closeUsd,
+        close_bs: closeBs,
+        diff_usd: diffUsd,
+        diff_bs: diffBs,
+        verificado_por: document.getElementById("arqVerificadoPor").value.trim(),
+        obs_close: document.getElementById("arqObsClose").value.trim(),
+        close_at: new Date().toISOString(),
+      };
+
+      const { error } = await sb
+        .from("form_submissions")
+        .update({ status: ok ? "cuadrado" : "descuadre", answers_json: updated })
+        .eq("id", row.id);
+
+      if (error) return showToast("Error al confirmar cierre: " + error.message);
+      e.target.reset();
+      document.getElementById("arqDiffPreview").textContent = "";
+      showToast(ok ? "Arqueo cuadrado correctamente." : "Arqueo guardado con DESCUADRE.");
+      await Promise.all([loadArqueos(), window.refreshDashboardIndicators()]);
+    });
+
+    document.querySelector('.nav-link[data-page="arqueos"]')?.addEventListener("click", () => {
+      fillArqStores();
+      loadArqueos();
+    });
+  }
+
+  window.refreshArqueosModule = async () => {
+    fillArqStores();
+    await loadArqueos();
+  };
+
+  document.addEventListener("DOMContentLoaded", bindArqueos);
 })();
 
 /* === MÓDULO CONTROL DE VALIJAS (2 PASOS: RETIRO + ENTREGA) === */
