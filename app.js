@@ -681,16 +681,19 @@ window.refreshDashboardIndicators = async () => {
 
   const { data: subs } = await sb
     .from("form_submissions")
-    .select("template_id, store_id, status, answers_json")
+    .select("template_id, store_id, status, answers_json, created_at")
     .in("template_id", ids)
-    .limit(300);
+    .order("created_at", { ascending: false })
+    .limit(500);
 
   const rows = subs || [];
   const storeMap = new Map((state.stores || []).map((s) => [Number(s.id), s.name]));
+  const visibleIds = new Set((state.visibleStores || state.stores || []).map((s) => Number(s.id)));
 
+  // 1. Conteo de clientes
   const cliLatest = new Map();
   rows
-    .filter((r) => r.template_id === idByCode["CLI-CNT"])
+    .filter((r) => r.template_id === idByCode["CLI-CNT"] && visibleIds.has(Number(r.store_id)))
     .forEach((r) => {
       const sid = Number(r.store_id);
       if (!cliLatest.has(sid)) cliLatest.set(sid, r.answers_json || {});
@@ -714,6 +717,7 @@ window.refreshDashboardIndicators = async () => {
   if ($("dashTotal")) $("dashTotal").textContent = formatNum(totalClientes);
   if ($("dashCoverage")) $("dashCoverage").textContent = `${cliLatest.size} / ${totalTiendas}`;
 
+  // 2. Arqueos en visual
   const arqRows = rows.filter((r) => r.template_id === idByCode["ARQ-PMV"]);
   const arqOpen = arqRows.filter((r) => r.status === "abierto");
   const lastArq = arqRows[0];
@@ -726,6 +730,72 @@ window.refreshDashboardIndicators = async () => {
   }
   if ($("dashArqStatus")) {
     $("dashArqStatus").textContent = arqOpen.length === 0 ? "Visual al día" : `${arqOpen.length} en visual`;
+  }
+
+  // 3. Control final: Hurtos y Recuperación
+  const hurRows = rows.filter(
+    (r) => r.template_id === idByCode["HUR-REG"] && visibleIds.has(Number(r.store_id))
+  );
+
+  let totalCases = 0;
+  let totalRecovered = 0;
+  const casesByStore = new Map();
+  const recoveryByStore = new Map();
+
+  const extractHurtoMetrics = (ans = {}) => {
+    let cases = 0;
+    let recovered = 0;
+
+    for (const [k, v] of Object.entries(ans)) {
+      const kl = String(k).toLowerCase();
+      const num = Number(v);
+      if (Number.isNaN(num)) continue;
+
+      if (kl.includes("recup") || kl.includes("monto") || kl.includes("usd") || kl.includes("bs") || kl.includes("total")) {
+        recovered += num;
+      } else if (kl.includes("caso") || kl.includes("cant") || kl.includes("art") || kl.includes("hurt")) {
+        cases += num;
+      }
+    }
+    if (cases === 0 && Object.keys(ans).length > 0) cases = 1;
+    return { cases, recovered };
+  };
+
+  hurRows.forEach((r) => {
+    const sid = Number(r.store_id);
+    const { cases, recovered } = extractHurtoMetrics(r.answers_json || {});
+    totalCases += cases;
+    totalRecovered += recovered;
+    casesByStore.set(sid, (casesByStore.get(sid) || 0) + cases);
+    recoveryByStore.set(sid, (recoveryByStore.get(sid) || 0) + recovered);
+  });
+
+  const topCasesEntry = Array.from(casesByStore.entries()).sort((a, b) => b[1] - a[1])[0];
+  const topRecEntry = Array.from(recoveryByStore.entries()).sort((a, b) => b[1] - a[1])[0];
+
+  if ($("dashRecovered")) $("dashRecovered").textContent = formatNum(totalRecovered);
+  if ($("dashTheftCases")) $("dashTheftCases").textContent = formatNum(totalCases);
+
+  if ($("dashTopTheftStore")) {
+    $("dashTopTheftStore").textContent = topCasesEntry
+      ? storeMap.get(topCasesEntry[0]) || `Tienda ${topCasesEntry[0]}`
+      : "—";
+  }
+  if ($("dashTopTheftCount")) {
+    $("dashTopTheftCount").textContent = topCasesEntry
+      ? `${formatNum(topCasesEntry[1])} casos en el período`
+      : "Tienda con más casos en el período";
+  }
+
+  if ($("dashTopRecoveryStore")) {
+    $("dashTopRecoveryStore").textContent = topRecEntry
+      ? storeMap.get(topRecEntry[0]) || `Tienda ${topRecEntry[0]}`
+      : "—";
+  }
+  if ($("dashTopRecoveryAmount")) {
+    $("dashTopRecoveryAmount").textContent = topRecEntry
+      ? `${formatNum(topRecEntry[1])} recuperados`
+      : "Tienda con más recuperaciones en el período";
   }
 };
 
