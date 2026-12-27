@@ -60,12 +60,44 @@ function getActorName() {
 
 async function getValidAccessToken() {
   const { data: sessData } = await sb.auth.getSession();
-  const currentToken = sessData?.session?.access_token;
-  if (currentToken) return currentToken;
+  const session = sessData?.session;
+  if (!session?.access_token) {
+    const { data: refreshed, error } = await sb.auth.refreshSession();
+    if (error || !refreshed?.session?.access_token) return null;
+    return refreshed.session.access_token;
+  }
 
-  const { data: refreshed, error } = await sb.auth.refreshSession();
-  if (error || !refreshed?.session?.access_token) return null;
-  return refreshed.session.access_token;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (session.expires_at && session.expires_at - nowSec < 60) {
+    const { data: refreshed, error } = await sb.auth.refreshSession();
+    if (!error && refreshed?.session?.access_token) {
+      return refreshed.session.access_token;
+    }
+  }
+  return session.access_token;
+}
+
+async function callManageUsers(payload) {
+  const accessToken = await getValidAccessToken();
+  if (!accessToken) {
+    throw new Error("Sesión expirada. Haz Salir y vuelve a iniciar sesión.");
+  }
+
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/manage-users`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": SUPABASE_ANON_KEY,
+      "Authorization": `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.error) {
+    throw new Error(data?.error || data?.message || `Error HTTP ${res.status}`);
+  }
+  return data;
 }
 
 function updateLiveClock() {
@@ -359,18 +391,13 @@ async function loadUsers() {
     btn.addEventListener("click", async () => {
       const target_user_id = btn.getAttribute("data-toggle-user");
       const active = btn.getAttribute("data-active") === "1";
-      const accessToken = await getValidAccessToken();
-      if (!accessToken) {
-        return showToast("Sesión expirada. Haz Salir y vuelve a iniciar sesión.");
+      try {
+        await callManageUsers({ action: "toggle_active", target_user_id, active });
+        showToast(active ? "Usuario reactivado" : "Usuario bloqueado");
+        loadUsers();
+      } catch (err) {
+        showToast("Error: " + err.message);
       }
-
-      const { data: fnData, error: fnErr } = await sb.functions.invoke("manage-users", {
-        body: { action: "toggle_active", target_user_id, active },
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      if (fnErr || fnData?.error) return showToast("Error: " + (fnData?.error || fnErr?.message));
-      showToast(active ? "Usuario reactivado" : "Usuario bloqueado");
-      loadUsers();
     });
   });
 }
@@ -623,11 +650,6 @@ function bindEvents() {
 
   $("createUserForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const accessToken = await getValidAccessToken();
-    if (!accessToken) {
-      return showToast("Sesión expirada. Haz Salir y vuelve a iniciar sesión.");
-    }
-
     const payload = {
       action: "create",
       username: $("newUsername").value.trim(),
@@ -638,16 +660,14 @@ function bindEvents() {
       store_id: $("newStore").value ? Number($("newStore").value) : null,
     };
 
-    const { data, error } = await sb.functions.invoke("manage-users", {
-      body: payload,
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (error || data?.error) {
-      return showToast("Error: " + (data?.error || error?.message));
+    try {
+      await callManageUsers(payload);
+      showToast(`Usuario ${payload.username} creado.`);
+      $("createUserForm").reset();
+      loadUsers();
+    } catch (err) {
+      showToast("Error: " + err.message);
     }
-    showToast(`Usuario ${payload.username} creado.`);
-    $("createUserForm").reset();
-    loadUsers();
   });
 
   if ($("dashboardDate")) $("dashboardDate").value = todayISO();
@@ -911,88 +931,72 @@ function bindEvents() {
   function bindDynamicEvents() {
     document.querySelectorAll("#formatSelectorPills .format-pill").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        activeCode = btn.dataset.code;
+        const code = btn.dataset.code;
+        if (!code) return;
+        activeCode = code;
+        const tpl = templatesCache.find((t) => t.code === code);
+        if (tpl) renderFields(tpl);
         setActiveNav("registros", activeCode);
-        const tpl = templatesCache.find((t) => t.code === activeCode);
-        if (tpl) {
-          renderFields(tpl);
-          await loadClientCountsByStore();
-        }
+        await loadClientCountsByStore();
       });
     });
 
-    document.querySelectorAll(".nav-link[data-template]").forEach((btn) => {
+    document.querySelectorAll('.nav-link[data-page="registros"][data-template]').forEach((btn) => {
       btn.addEventListener("click", async () => {
         const code = btn.dataset.template;
+        if (!code) return;
         activeCode = code;
-        setActiveNav("registros", code);
-        const pill = document.querySelector(`#formatSelectorPills .format-pill[data-code="${code}"]`);
-        if (pill) {
-          document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => b.classList.remove("active"));
-          pill.classList.add("active");
-        }
         const tpl = templatesCache.find((t) => t.code === code);
-        if (tpl) {
-          renderFields(tpl);
-          await loadClientCountsByStore();
-        }
+        if (tpl) renderFields(tpl);
+        setActiveNav("registros", activeCode);
+        await loadClientCountsByStore();
       });
     });
 
-    const refreshBtn = document.getElementById("refreshTemplatesBtn");
-    if (refreshBtn) {
-      refreshBtn.addEventListener("click", async () => {
-        await loadStoresSelect();
-        await loadTemplatesAndKpis();
-        await window.refreshDashboardIndicators();
-        showToast("Formatos y resumen actualizados.");
-      });
-    }
-
-    const form = document.getElementById("dynamicFormSubmission");
-    if (form) {
+    const form = document.getElementById("dynamicFormatForm");
+    if (form && !form.dataset.bound) {
+      form.dataset.bound = "1";
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const tpl = templatesCache.find((t) => t.code === activeCode);
-        const storeSel = document.getElementById("dynStoreSelect");
-        if (!tpl || !storeSel?.value) {
+        const storeId = Number(document.getElementById("dynStoreSelect")?.value || 0);
+        if (!storeId) {
           setStatusNotice("Selecciona una tienda antes de guardar.", true);
           return;
         }
+        const tpl = templatesCache.find((t) => t.code === activeCode) || templatesCache[0];
+        if (!tpl) {
+          setStatusNotice("Plantilla no cargada.", true);
+          return;
+        }
 
-        const storeId = Number(storeSel.value);
-        const regionRaw = storeSel.selectedOptions[0]?.dataset.region;
-        const regionId = regionRaw !== "" && regionRaw !== undefined ? Number(regionRaw) : null;
-        const fields = parseSchema(tpl.schema_json);
         const fd = new FormData(form);
-        const answers = { registrado_por: getActorName() };
+        const answers = {};
+        for (const [k, v] of fd.entries()) {
+          const num = Number(v);
+          answers[k] = v !== "" && !Number.isNaN(num) && String(num) === String(v).trim() ? num : v;
+        }
 
-        fields.forEach((f) => {
-          const raw = fd.get(f.key);
-          answers[f.key] = f.type === "number" ? (raw === "" || raw === null ? 0 : Number(raw)) : raw ?? "";
-        });
-
-        const userId = state.profile?.id || null;
         const { error } = await sb.from("form_submissions").insert({
           template_id: tpl.id,
-          region_id: regionId,
           store_id: storeId,
-          submitted_by: userId,
-          status: "submitted",
+          submitted_by: state.profile?.id || state.user?.id || null,
+          status: "enviado",
           answers_json: answers,
         });
 
         if (error) {
-          setStatusNotice("Error al guardar: " + error.message, true);
+          setStatusNotice("Error guardando reporte: " + error.message, true);
+          showToast("Error guardando reporte: " + error.message);
           return;
         }
 
+        showToast(`Reporte ${tpl.code} guardado.`);
+        setStatusNotice(`Último envío guardado en ${tpl.code}.`);
         form.reset();
-        renderFields(tpl);
-        await Promise.all([loadClientCountsByStore(), window.refreshDashboardIndicators()]);
-        showToast("Registro guardado en Supabase.");
+        await loadClientCountsByStore();
+        if (typeof window.refreshDashboardIndicators === "function") {
+          await window.refreshDashboardIndicators();
+        }
       });
     }
   }
@@ -1000,616 +1004,20 @@ function bindEvents() {
   window.initDynamicFormatsModule = async () => {
     await loadStoresSelect();
     await loadTemplatesAndKpis();
-  };
-
-  document.addEventListener("DOMContentLoaded", () => {
     bindDynamicEvents();
-  });
-})();
-
-/* === MÓDULO ARQUEOS Y PAGO MÓVIL (RECEPCIÓN + VISUAL / CONCILIACIÓN) === */
-(() => {
-  let arqueosCache = [];
-  let arqTemplateId = null;
-
-  const fmt = (usd, bs) => `$${Number(usd || 0).toFixed(2)} / Bs ${Number(bs || 0).toFixed(2)}`;
-
-  async function ensureArqTemplate() {
-    if (arqTemplateId) return arqTemplateId;
-    const { data } = await sb.from("form_templates").select("id").eq("code", "ARQ-PMV").maybeSingle();
-    arqTemplateId = data?.id || null;
-    return arqTemplateId;
-  }
-
-  function fillArqStores() {
-    const sel = document.getElementById("arqStore");
-    if (!sel) return;
-    const list = state.visibleStores?.length ? state.visibleStores : state.stores || [];
-    sel.innerHTML = list.map((s) => `<option value="${s.id}" data-region="${s.region_id ?? ""}">${s.name}</option>`).join("");
-  }
-
-  function setArqueoTab(tabName) {
-    const isVisual = tabName === "visual";
-    document.querySelectorAll("#arqueoTabs [data-arqueo-tab]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.arqueoTab === (isVisual ? "visual" : "recepcion"));
-    });
-    const recPanel = document.getElementById("arqueoTabRecepcion");
-    const visPanel = document.getElementById("arqueoTabVisual");
-    if (recPanel) recPanel.style.display = isVisual ? "none" : "";
-    if (visPanel) visPanel.style.display = isVisual ? "" : "none";
-  }
-
-  function updateDiffPreview() {
-    const id = document.getElementById("arqPendingSelect")?.value;
-    const row = arqueosCache.find((v) => String(v.id) === String(id));
-    const preview = document.getElementById("arqDiffPreview");
-    if (!preview || !row) {
-      if (preview) preview.textContent = "";
-      return;
-    }
-    const a = row.answers_json || {};
-    const dUsd = Number(document.getElementById("arqCloseUsd").value || 0) - Number(a.init_usd || 0);
-    const dBs = Number(document.getElementById("arqCloseBs").value || 0) - Number(a.init_bs || 0);
-    const ok = Math.abs(dUsd) < 0.01 && Math.abs(dBs) < 0.01;
-    preview.style.color = ok ? "#0e6b4f" : "#b42318";
-    preview.textContent = ok
-      ? "CONCILIADO: Diferencia $0.00 / Bs 0.00"
-      : `DESCUADRE EN VISUAL: Diferencia $${dUsd.toFixed(2)} / Bs ${dBs.toFixed(2)}`;
-  }
-
-  async function loadArqueos() {
-    const tplId = await ensureArqTemplate();
-    const tbody = document.getElementById("arqueosHistoryTable");
-    const pendingSel = document.getElementById("arqPendingSelect");
-    if (!tplId) {
-      if (tbody) tbody.innerHTML = '<tr><td colspan="6">No se encontró la plantilla ARQ-PMV.</td></tr>';
-      return;
-    }
-
-    const { data, error } = await sb
-      .from("form_submissions")
-      .select("id, store_id, status, answers_json")
-      .eq("template_id", tplId)
-      .limit(30);
-
-    if (error) return showToast("Error cargando arqueos: " + error.message);
-    arqueosCache = data || [];
-
-    const storeName = (id) => (state.stores || []).find((s) => s.id === id)?.name || `Tienda ${id}`;
-    const pendientes = arqueosCache.filter((v) => v.status === "abierto");
-
-    if (pendingSel) {
-      pendingSel.innerHTML = pendientes.length
-        ? '<option value="">Selecciona un N° de arqueo...</option>' +
-          pendientes
-            .map((v) => {
-              const a = v.answers_json || {};
-              const num = a.arqueo_num || a.ref || "Sin N°";
-              return `<option value="${v.id}">${num} · ${storeName(v.store_id)} (${fmt(a.init_usd, a.init_bs)})</option>`;
-            })
-            .join("")
-        : '<option value="">No hay arqueos pendientes de visual</option>';
-    }
-
-    if (tbody) {
-      tbody.innerHTML = arqueosCache.length
-        ? arqueosCache
-            .map((v) => {
-              const a = v.answers_json || {};
-              const num = a.arqueo_num || a.ref || "—";
-              const fin = a.close_usd !== undefined ? fmt(a.close_usd, a.close_bs) : "—";
-              const actor = a.conciliado_por || a.recibido_por || "—";
-              const badge =
-                v.status === "cuadrado" ? "Conciliado" : v.status === "descuadre" ? "Descuadre" : "Pendiente visual";
-              const cls = v.status === "cuadrado" ? "success" : "";
-              return `<tr>
-              <td><strong>${num}</strong><br><small>${a.ref || ""}</small></td>
-              <td>${storeName(v.store_id)}</td>
-              <td>${fmt(a.init_usd, a.init_bs)}</td>
-              <td>${fin}</td>
-              <td><small>${actor}</small></td>
-              <td><span class="status-tag ${cls}">${badge}</span></td>
-            </tr>`;
-            })
-            .join("")
-        : '<tr><td colspan="6">Sin arqueos registrados aún.</td></tr>';
-    }
-  }
-
-  function bindArqueos() {
-    const tabsWrap = document.getElementById("arqueoTabs");
-    if (tabsWrap && !tabsWrap.dataset.bound) {
-      tabsWrap.dataset.bound = "1";
-      tabsWrap.addEventListener("click", (e) => {
-        const btn = e.target.closest("[data-arqueo-tab]");
-        if (!btn) return;
-        setArqueoTab(btn.dataset.arqueoTab);
-      });
-    }
-
-    document.getElementById("refreshArqueosBtn")?.addEventListener("click", async () => {
-      fillArqStores();
-      await Promise.all([loadArqueos(), window.refreshDashboardIndicators()]);
-    });
-
-    document.getElementById("arqPendingSelect")?.addEventListener("change", (e) => {
-      const row = arqueosCache.find((v) => String(v.id) === String(e.target.value));
-      const box = document.getElementById("arqSelectedSummary");
-      if (!row) {
-        if (box) box.textContent = "Selecciona un arqueo pendiente para ver el monto recibido.";
-        return updateDiffPreview();
-      }
-      const a = row.answers_json || {};
-      if (box) box.textContent = `N° ${a.arqueo_num || "—"} · Recibido: ${fmt(a.init_usd, a.init_bs)} · Por: ${a.recibido_por || "—"}`;
-      document.getElementById("arqCloseUsd").value = a.init_usd ?? 0;
-      document.getElementById("arqCloseBs").value = a.init_bs ?? 0;
-      updateDiffPreview();
-    });
-
-    document.getElementById("arqCloseUsd")?.addEventListener("input", updateDiffPreview);
-    document.getElementById("arqCloseBs")?.addEventListener("input", updateDiffPreview);
-
-    document.getElementById("arqueoRecepcionForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const tplId = await ensureArqTemplate();
-      if (!tplId) return showToast("No se encontró la plantilla ARQ-PMV.");
-      const sel = document.getElementById("arqStore");
-      const store_id = Number(sel.value);
-      const region_id = Number(sel.selectedOptions[0]?.dataset.region) || null;
-      const answers_json = {
-        arqueo_num: document.getElementById("arqNumero").value.trim(),
-        ref: document.getElementById("arqRef").value.trim(),
-        init_usd: Number(document.getElementById("arqInitUsd").value || 0),
-        init_bs: Number(document.getElementById("arqInitBs").value || 0),
-        recibido_por: getActorName(),
-        obs_open: document.getElementById("arqObsOpen").value.trim(),
-        open_at: new Date().toISOString(),
-      };
-      const { error } = await sb.from("form_submissions").insert({
-        template_id: tplId,
-        region_id,
-        store_id,
-        submitted_by: state.profile?.id || null,
-        status: "abierto",
-        answers_json,
-      });
-      if (error) return showToast("Error: " + error.message);
-      e.target.reset();
-      showToast("Arqueo recibido (Pendiente visual).");
-      await Promise.all([loadArqueos(), window.refreshDashboardIndicators()]);
-    });
-
-    document.getElementById("arqueoVisualForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const id = document.getElementById("arqPendingSelect").value;
-      const row = arqueosCache.find((v) => String(v.id) === String(id));
-      if (!row) return showToast("Selecciona un arqueo pendiente de visual.");
-
-      const a = { ...(row.answers_json || {}) };
-      const closeUsd = Number(document.getElementById("arqCloseUsd").value || 0);
-      const closeBs = Number(document.getElementById("arqCloseBs").value || 0);
-      const diffUsd = Number((closeUsd - Number(a.init_usd || 0)).toFixed(2));
-      const diffBs = Number((closeBs - Number(a.init_bs || 0)).toFixed(2));
-      const ok = Math.abs(diffUsd) < 0.01 && Math.abs(diffBs) < 0.01;
-
-      const updated = {
-        ...a,
-        close_usd: closeUsd,
-        close_bs: closeBs,
-        diff_usd: diffUsd,
-        diff_bs: diffBs,
-        conciliado_por: getActorName(),
-        obs_close: document.getElementById("arqObsClose").value.trim(),
-        close_at: new Date().toISOString(),
-      };
-
-      const { error } = await sb
-        .from("form_submissions")
-        .update({ status: ok ? "cuadrado" : "descuadre", answers_json: updated })
-        .eq("id", row.id);
-
-      if (error) return showToast("Error al registrar visual: " + error.message);
-      e.target.reset();
-      document.getElementById("arqDiffPreview").textContent = "";
-      showToast(ok ? "Arqueo conciliado correctamente." : "Arqueo registrado con DESCUADRE.");
-      await Promise.all([loadArqueos(), window.refreshDashboardIndicators()]);
-    });
-
-    document.querySelector('.nav-link[data-page="arqueos"]')?.addEventListener("click", () => {
-      fillArqStores();
-      loadArqueos();
-    });
-  }
-
-  window.refreshArqueosModule = async () => {
-    fillArqStores();
-    await loadArqueos();
   };
-
-  document.addEventListener("DOMContentLoaded", bindArqueos);
 })();
 
-/* === MÓDULO CONTROL DE VALIJAS (2 PASOS: RETIRO CON SUPERVISOR DE USUARIOS + ENTREGA) === */
-(() => {
-  let valijasCache = [];
-  let valTemplateId = null;
+updateLiveClock();
+setInterval(updateLiveClock, 1000);
+bindEvents();
 
-  const fmt = (usd, bs) => `$${Number(usd || 0).toFixed(2)} / Bs ${Number(bs || 0).toFixed(2)}`;
-
-  async function ensureValTemplate() {
-    if (valTemplateId) return valTemplateId;
-    const { data } = await sb.from("form_templates").select("id").eq("code", "VAL-CTL").maybeSingle();
-    valTemplateId = data?.id || null;
-    return valTemplateId;
-  }
-
-  async function ensureSupervisorProfiles() {
-    if (Array.isArray(state.profiles) && state.profiles.length) return state.profiles;
-    const { data } = await sb
-      .from("profiles")
-      .select("id, username, full_name, role, store_id, active")
-      .eq("active", true);
-    state.profiles = data || [];
-    return state.profiles;
-  }
-
-  async function fillValSupervisors() {
-    const sel = document.getElementById("valSupervisorSelect");
-    if (!sel) return;
-    const allProfiles = await ensureSupervisorProfiles();
-    const storeId = Number(document.getElementById("valStore")?.value || 0);
-
-    let candidates = allProfiles.filter((p) => p.active !== false && p.role === "supervisor");
-    if (storeId) {
-      const sameStore = candidates.filter((p) => Number(p.store_id) === storeId);
-      if (sameStore.length) candidates = sameStore;
-    }
-    if (!candidates.length && state.profile) {
-      candidates = [state.profile];
-    }
-
-    sel.innerHTML = candidates
-      .map((p) => {
-        const label = p.full_name || p.username || "Supervisor";
-        return `<option value="${p.id}" data-name="${label}">${label}</option>`;
-      })
-      .join("");
-  }
-
-  function fillValStores() {
-    const sel = document.getElementById("valStore");
-    if (!sel) return;
-    const list = state.visibleStores?.length ? state.visibleStores : state.stores || [];
-    sel.innerHTML = list.map((s) => `<option value="${s.id}" data-region="${s.region_id ?? ""}">${s.name}</option>`).join("");
-  }
-
-  function updateDiffPreview() {
-    const id = document.getElementById("valPendingSelect")?.value;
-    const row = valijasCache.find((v) => String(v.id) === String(id));
-    const preview = document.getElementById("valDiffPreview");
-    if (!preview || !row) {
-      if (preview) preview.textContent = "";
-      return;
-    }
-    const a = row.answers_json || {};
-    const dUsd = Number(document.getElementById("valEntregaUsd").value || 0) - Number(a.retiro_usd || 0);
-    const dBs = Number(document.getElementById("valEntregaBs").value || 0) - Number(a.retiro_bs || 0);
-    const ok = Math.abs(dUsd) < 0.01 && Math.abs(dBs) < 0.01;
-    preview.style.color = ok ? "#0e6b4f" : "#b42318";
-    preview.textContent = ok
-      ? "CUADRADA: Diferencia $0.00 / Bs 0.00"
-      : `DESCUADRE: Diferencia $${dUsd.toFixed(2)} / Bs ${dBs.toFixed(2)}`;
-  }
-
-  async function loadValijas() {
-    const tplId = await ensureValTemplate();
-    const tbody = document.getElementById("valijasHistoryTable");
-    const pendingSel = document.getElementById("valPendingSelect");
-    if (!tplId) {
-      if (tbody) tbody.innerHTML = '<tr><td colspan="6">No se encontró la plantilla VAL-CTL.</td></tr>';
-      return;
-    }
-
-    const { data, error } = await sb
-      .from("form_submissions")
-      .select("id, store_id, status, answers_json")
-      .eq("template_id", tplId)
-      .limit(30);
-
-    if (error) return showToast("Error cargando valijas: " + error.message);
-    valijasCache = data || [];
-
-    const storeName = (id) => (state.stores || []).find((s) => s.id === id)?.name || `Tienda ${id}`;
-    const pendientes = valijasCache.filter((v) => v.status === "en_transito");
-
-    if (pendingSel) {
-      pendingSel.innerHTML = pendientes.length
-        ? '<option value="">Selecciona una valija...</option>' +
-          pendientes
-            .map((v) => {
-              const a = v.answers_json || {};
-              return `<option value="${v.id}">${a.precinto || "Sin precinto"} · ${storeName(v.store_id)} (${fmt(a.retiro_usd, a.retiro_bs)})</option>`;
-            })
-            .join("")
-        : '<option value="">No hay valijas en tránsito</option>';
-    }
-
-    if (tbody) {
-      tbody.innerHTML = valijasCache.length
-        ? valijasCache
-            .map((v) => {
-              const a = v.answers_json || {};
-              const ent = a.entrega_usd !== undefined ? fmt(a.entrega_usd, a.entrega_bs) : "—";
-              const sup = a.supervisor_entrega || "—";
-              const actor = a.recibido_por || a.retirado_por || "—";
-              const badge = v.status === "cuadrada" ? "Cuadrada" : v.status === "descuadre" ? "Descuadre" : "En tránsito";
-              const cls = v.status === "cuadrada" ? "success" : "";
-              return `<tr>
-              <td><strong>${a.precinto || "—"}</strong></td>
-              <td>${storeName(v.store_id)}</td>
-              <td>${fmt(a.retiro_usd, a.retiro_bs)}</td>
-              <td>${ent}</td>
-              <td><small>Sup: ${sup}<br>Reg: ${actor}</small></td>
-              <td><span class="status-tag ${cls}">${badge}</span></td>
-            </tr>`;
-            })
-            .join("")
-        : '<tr><td colspan="6">Sin valijas registradas aún.</td></tr>';
-    }
-  }
-
-  function bindValijas() {
-    document.querySelectorAll("#valijaTabs [data-valija-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#valijaTabs [data-valija-tab]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        const isRetiro = btn.dataset.valijaTab === "retiro";
-        document.getElementById("valijaTabRetiro").style.display = isRetiro ? "" : "none";
-        document.getElementById("valijaTabEntrega").style.display = isRetiro ? "none" : "";
-      });
-    });
-
-    document.getElementById("valStore")?.addEventListener("change", fillValSupervisors);
-
-    document.getElementById("refreshValijasBtn")?.addEventListener("click", async () => {
-      fillValStores();
-      await fillValSupervisors();
-      loadValijas();
-    });
-
-    document.getElementById("valPendingSelect")?.addEventListener("change", (e) => {
-      const row = valijasCache.find((v) => String(v.id) === String(e.target.value));
-      const box = document.getElementById("valSelectedSummary");
-      if (!row) {
-        if (box) box.textContent = "Selecciona una valija pendiente para ver el monto retirado.";
-        return updateDiffPreview();
-      }
-      const a = row.answers_json || {};
-      if (box) {
-        box.textContent = `Retirado: ${fmt(a.retiro_usd, a.retiro_bs)} · Supervisor: ${a.supervisor_entrega || "—"} · Reg: ${a.retirado_por || "—"}`;
-      }
-      document.getElementById("valEntregaUsd").value = a.retiro_usd ?? 0;
-      document.getElementById("valEntregaBs").value = a.retiro_bs ?? 0;
-      updateDiffPreview();
-    });
-
-    document.getElementById("valEntregaUsd")?.addEventListener("input", updateDiffPreview);
-    document.getElementById("valEntregaBs")?.addEventListener("input", updateDiffPreview);
-
-    document.getElementById("valijaRetiroForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const tplId = await ensureValTemplate();
-      const sel = document.getElementById("valStore");
-      const supSel = document.getElementById("valSupervisorSelect");
-      const store_id = Number(sel.value);
-      const region_id = Number(sel.selectedOptions[0]?.dataset.region) || null;
-      const supervisorEntrega = supSel?.selectedOptions[0]?.dataset.name || supSel?.selectedOptions[0]?.textContent || getActorName();
-
-      const answers_json = {
-        precinto: document.getElementById("valPrecinto").value.trim(),
-        retiro_usd: Number(document.getElementById("valRetiroUsd").value || 0),
-        retiro_bs: Number(document.getElementById("valRetiroBs").value || 0),
-        supervisor_entrega: supervisorEntrega,
-        supervisor_entrega_id: supSel?.value || null,
-        retirado_por: getActorName(),
-        retiro_obs: document.getElementById("valRetiroObs").value.trim(),
-        retiro_at: new Date().toISOString(),
-      };
-      const { error } = await sb.from("form_submissions").insert({
-        template_id: tplId,
-        region_id,
-        store_id,
-        submitted_by: state.profile?.id || null,
-        status: "en_transito",
-        answers_json,
-      });
-      if (error) return showToast("Error: " + error.message);
-      e.target.reset();
-      await fillValSupervisors();
-      showToast("Retiro registrado (En tránsito).");
-      loadValijas();
-    });
-
-    document.getElementById("valijaEntregaForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const id = document.getElementById("valPendingSelect").value;
-      const row = valijasCache.find((v) => String(v.id) === String(id));
-      if (!row) return showToast("Selecciona una valija en tránsito.");
-
-      const a = { ...(row.answers_json || {}) };
-      const entUsd = Number(document.getElementById("valEntregaUsd").value || 0);
-      const entBs = Number(document.getElementById("valEntregaBs").value || 0);
-      const diffUsd = Number((entUsd - Number(a.retiro_usd || 0)).toFixed(2));
-      const diffBs = Number((entBs - Number(a.retiro_bs || 0)).toFixed(2));
-      const ok = Math.abs(diffUsd) < 0.01 && Math.abs(diffBs) < 0.01;
-
-      const updated = {
-        ...a,
-        entrega_usd: entUsd,
-        entrega_bs: entBs,
-        diff_usd: diffUsd,
-        diff_bs: diffBs,
-        recibido_por: getActorName(),
-        entrega_obs: document.getElementById("valEntregaObs").value.trim(),
-        entrega_at: new Date().toISOString(),
-      };
-
-      const { error } = await sb
-        .from("form_submissions")
-        .update({ status: ok ? "cuadrada" : "descuadre", answers_json: updated })
-        .eq("id", row.id);
-
-      if (error) return showToast("Error al confirmar entrega: " + error.message);
-      e.target.reset();
-      document.getElementById("valDiffPreview").textContent = "";
-      showToast(ok ? "Valija cuadrada correctamente." : "Valija guardada con DESCUADRE.");
-      loadValijas();
-    });
-
-    document.querySelector('.nav-link[data-page="valijas"]')?.addEventListener("click", async () => {
-      fillValStores();
-      await fillValSupervisors();
-      loadValijas();
-    });
-  }
-
-  window.refreshValijasModule = async () => {
-    fillValStores();
-    await fillValSupervisors();
-    await loadValijas();
-  };
-
-  document.addEventListener("DOMContentLoaded", bindValijas);
-})();
-
-/* === MÓDULO RONDA PERIMETRAL (EVIDENCIA FOTOGRÁFICA EXTERNA) === */
-(() => {
-  const BUCKET = "evidencias-rondas";
-  const localRondas = [];
-  let pendingFiles = [];
-
-  function fillRondaStores() {
-    const sel = document.getElementById("rondaStore");
-    if (!sel) return;
-    const list = state.visibleStores?.length ? state.visibleStores : state.stores || [];
-    sel.innerHTML = list.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
-  }
-
-  function renderRondaTable() {
-    const tbody = document.getElementById("rondaTable");
-    if (!tbody) return;
-    if (!localRondas.length) {
-      tbody.innerHTML = '<tr><td colspan="4">Sin rondas registradas aún.</td></tr>';
-      return;
-    }
-    const storeName = (id) => (state.stores || []).find((s) => String(s.id) === String(id))?.name || `Tienda ${id}`;
-    tbody.innerHTML = localRondas
-      .map((r) => {
-        const thumbs = (r.urls || [])
-          .slice(0, 3)
-          .map((u) => `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Evidencia" style="width:38px;height:38px;object-fit:cover;border-radius:6px;margin-right:4px" /></a>`)
-          .join("");
-        const badge = r.status === "sin_novedad" ? "Sin novedad" : "Con novedad";
-        const cls = r.status === "sin_novedad" ? "success" : "";
-        return `<tr>
-          <td><strong>${storeName(r.store_id)}</strong></td>
-          <td><small>${r.actor}</small></td>
-          <td><span class="status-tag ${cls}">${badge}</span></td>
-          <td>${thumbs || `${r.count} foto(s)`}</td>
-        </tr>`;
-      })
-      .join("");
-  }
-
-  function bindRondas() {
-    const input = document.getElementById("rondaPhotos");
-    const preview = document.getElementById("rondaPreviewGrid");
-    const form = document.getElementById("rondaExternaForm");
-    if (!form || form.dataset.bound) return;
-    form.dataset.bound = "1";
-
-    document.querySelector('.nav-link[data-page="pernocta"]')?.addEventListener("click", () => {
-      fillRondaStores();
-      renderRondaTable();
-    });
-
-    input?.addEventListener("change", () => {
-      pendingFiles = Array.from(input.files || []);
-      if (!preview) return;
-      preview.innerHTML = pendingFiles
-        .map((file) => {
-          const url = URL.createObjectURL(file);
-          return `<img src="${url}" alt="${file.name}" style="width:100%;height:76px;object-fit:cover;border-radius:8px;border:1px solid #cbd5d8" />`;
-        })
-        .join("");
-    });
-
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!pendingFiles.length) return showToast("Selecciona al menos una foto externa.");
-
-      const store_id = document.getElementById("rondaStore").value;
-      const actor = getActorName();
-      const status = document.getElementById("rondaStatus").value;
-      const notes = document.getElementById("rondaNotes").value.trim();
-      const urls = [];
-      let uploadedToStorage = false;
-
-      for (const file of pendingFiles) {
-        const path = `${store_id}/${Date.now()}_${file.name.replace(/\s+/g, "_")}`;
-        const { error: upErr } = await sb.storage.from(BUCKET).upload(path, file, { upsert: false });
-        if (!upErr) {
-          uploadedToStorage = true;
-          const { data: pub } = sb.storage.from(BUCKET).getPublicUrl(path);
-          if (pub?.publicUrl) urls.push(pub.publicUrl);
-        } else {
-          urls.push(URL.createObjectURL(file));
-        }
-      }
-
-      localRondas.unshift({
-        store_id,
-        actor,
-        status,
-        notes,
-        count: pendingFiles.length,
-        urls,
-      });
-
-      form.reset();
-      pendingFiles = [];
-      if (preview) preview.innerHTML = "";
-      renderRondaTable();
-      showToast(
-        uploadedToStorage
-          ? "Ronda perimetral guardada con evidencias."
-          : "Ronda cargada en vista previa (crea el bucket evidencias-rondas en Supabase para persistencia)."
-      );
-    });
-  }
-
-  window.refreshRondasModule = () => {
-    fillRondaStores();
-    renderRondaTable();
-  };
-
-  document.addEventListener("DOMContentLoaded", bindRondas);
-})();
-
-sb.auth.onAuthStateChange((event, session) => {
-  if (event === "SIGNED_OUT") {
-    state.user = null;
-    state.profile = null;
-    $("authOverlay")?.classList.remove("hidden");
-  } else if (session && !state.profile) {
-    bootstrapSession(session);
-  }
+sb.auth.getSession().then(({ data }) => {
+  bootstrapSession(data?.session || null);
 });
 
-document.addEventListener("DOMContentLoaded", async () => {
-  updateLiveClock();
-  setInterval(updateLiveClock, 1000);
-  bindEvents();
-  const { data } = await sb.auth.getSession();
-  await bootstrapSession(data.session);
+sb.auth.onAuthStateChange((_event, session) => {
+  if (session) {
+    bootstrapSession(session);
+  }
 });
