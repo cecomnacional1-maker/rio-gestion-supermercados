@@ -102,6 +102,9 @@ h2 { margin: 0; font: 700 13px "Segoe UI", Arial, sans-serif; }
 .history-limitation { margin: -6px 0 14px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .history-panel td.history-detail { min-width: 240px; max-width: 460px; white-space: normal; overflow-wrap: anywhere; }
 .history-filters .button { min-height: 39px; }
+.history-clear-panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-color: #f1c8c5; }
+.history-clear-panel p { margin: 6px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.button-danger { flex: 0 0 auto; background: #b42318; color: #fff; }
 .filter-strip label, .field-label { display: grid; gap: 6px; color: #82939a; font-size: 9px; font-weight: 700; letter-spacing: .55px; }
 .button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 39px; padding: 0 16px; border: 0; border-radius: 8px; font-size: 11px; font-weight: 700; transition: transform .12s, box-shadow .12s; }
 .button:hover { transform: translateY(-1px); }
