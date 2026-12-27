@@ -247,3 +247,5 @@ td strong { color: var(--ink); font-weight: 700; }
 .formats-grid .panel { min-width: 0; }
 .formats-grid .table-scroll table { width: 100%; table-layout: auto; }
 #dynamicFormFields .field-label { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.admin-management-form { display: grid; gap: 11px; margin-top: 16px; }
+.admin-management-form .field-label { min-width: 0; }
