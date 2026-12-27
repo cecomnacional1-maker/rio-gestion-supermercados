@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=18" />
+    <link rel="stylesheet" href="./styles.css?v=19" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -33,6 +33,12 @@
       .formats-grid .panel{min-width:0}
       .formats-grid .table-scroll table{width:100%;table-layout:auto}
       #dynamicFormFields .field-label{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+      .sched-inline-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+      .sched-inline-row input,.sched-inline-row select{flex:1 1 140px;padding:8px 10px;border:1px solid #cbd5d8;border-radius:8px}
+      .sched-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eef6f7;color:#103b46;font-size:12px;font-weight:600;margin:3px}
+      .sched-shift-select{padding:6px 8px;border:1px solid #cbd5d8;border-radius:8px;background:#fff;font-size:12px}
+      .sched-mini-btn{padding:5px 8px;border-radius:8px;border:1px solid #cbd5d8;background:#f7fafa;color:#103b46;font-size:11px;font-weight:700;cursor:pointer}
+      .sched-mini-btn.danger{border-color:#f3c6c6;background:#fdecec;color:#991b1b}
     </style>
   </head>
   <body>
@@ -204,7 +210,7 @@
               <div>
                 <p class="eyebrow">CONTROL DE CAJA · ARQUEOS Y PAGO MÓVIL</p>
                 <h1>Arqueos y Pago Móvil</h1>
-                <p class="subtitle">Registra la recepción con su número de arqueo y luego asienta la validación visual. Queda registrado con tu cuenta activa.</p>
+                <p class="subtitle">Registra la recepción con su número de arqueo y luego asienta la validación visual.</p>
               </div>
               <button class="button button-soft" id="refreshArqueosBtn" type="button">Actualizar</button>
             </div>
@@ -264,7 +270,7 @@
               <div>
                 <p class="eyebrow">CONTROL DE EFECTIVO · CUADRE DE VALIJAS</p>
                 <h1>Control de valijas</h1>
-                <p class="subtitle">Registra el retiro seleccionando el supervisor de turno y confirma la entrega. El operador queda registrado con su cuenta.</p>
+                <p class="subtitle">Registra el retiro seleccionando el supervisor de turno y confirma la entrega.</p>
               </div>
               <button class="button button-soft" id="refreshValijasBtn" type="button">Actualizar</button>
             </div>
@@ -387,52 +393,80 @@
 
           <section class="page" id="page-horarios">
             <div class="page-heading">
-              <div><p class="eyebrow">PERSONAL · PLANIFICACIÓN DIARIA</p><h1>Horarios y asistencia</h1><p class="subtitle">Consulta o asigna turnos y registra asistencia.</p></div>
-              <span class="status-tag success">Turnos + asistencia</span>
+              <div>
+                <p class="eyebrow">PERSONAL · PLANIFICACIÓN DIARIA</p>
+                <h1>Horarios y asistencia</h1>
+                <p class="subtitle">Administra personal (nombre y apellido), cargos y turnos (Apertura / Cierre / Libre) por tienda.</p>
+              </div>
+              <button class="button button-soft" id="refreshScheduleBtn" type="button">Actualizar</button>
             </div>
+
             <div class="metric-grid schedule-metrics">
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">TURNOS PROGRAMADOS</span></div><strong id="schedulePlanned" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">PRESENTES</span></div><strong id="schedulePresent" class="metric-value">0</strong><small>Registrados</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">AUSENCIAS</span></div><strong id="scheduleAbsent" class="metric-value">0</strong><small>Ausencias</small></article>
-              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">INSPECTORES / META</span></div><strong id="scheduleInspectorCoverage" class="metric-value">0 / 0</strong><small id="scheduleInspectorHint">Con meta configurada</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">PERSONAL ACTIVO</span></div><strong id="scheduleStaffTotal" class="metric-value">0</strong><small>En el alcance filtrado</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">APERTURA</span></div><strong id="scheduleAperturaCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">CIERRE</span></div><strong id="scheduleCierreCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">LIBRES / PENDIENTES</span></div><strong id="scheduleLibreCount" class="metric-value">0</strong><small>Sin turno o día libre</small></article>
             </div>
+
             <div class="filter-strip schedule-filters">
-              <label><span>FECHA DE CONSULTA</span><input id="scheduleViewDate" type="date" /></label>
+              <label><span>FECHA DE TURNO</span><input id="scheduleViewDate" type="date" /></label>
               <label><span>REGIÓN</span><select id="scheduleRegionFilter"></select></label>
               <label><span>TIENDA</span><select id="scheduleStoreFilter"></select></label>
             </div>
-            <div class="schedule-layout">
-              <article class="panel schedule-form-panel" id="scheduleAdminCard">
-                <div class="panel-heading"><div><h2>Registrar turno</h2><p>Asigna una persona a una tienda y horario.</p></div></div>
-                <form id="scheduleForm">
-                  <label class="field-label">FECHA DEL TURNO<input id="shiftDate" type="date" required /></label>
-                  <label class="field-label">TIENDA<select id="shiftStore" required></select></label>
-                  <label class="field-label">CARGO<select id="shiftPosition"><option value="inspector">Inspector</option><option value="operator">Operador</option><option value="supervisor">Supervisor</option></select></label>
-                  <label class="field-label">PERSONAL<select id="shiftOperator" required></select></label>
-                  <div class="schedule-time-fields">
-                    <label class="field-label">INICIO<input id="shiftStart" type="time" required /></label>
-                    <label class="field-label">FIN<input id="shiftEnd" type="time" required /></label>
-                  </div>
-                  <button class="button button-primary full-width" type="submit">Guardar turno</button>
+
+            <div class="formats-grid" id="scheduleAdminCard">
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Agregar personal</h2><p>Nombre y apellido, tienda y cargo.</p></div></div>
+                <form id="scheduleStaffForm">
+                  <label class="field-label">NOMBRE Y APELLIDO<input id="staffFullName" type="text" placeholder="Ej. Carlos Pérez" required /></label>
+                  <label class="field-label">TIENDA<select id="staffStoreSelect" required></select></label>
+                  <label class="field-label">CARGO<select id="staffPositionSelect" required></select></label>
+                  <button class="button button-primary full-width" type="submit">Agregar persona</button>
                 </form>
-                <div class="schedule-goal-box" id="goalCard">
-                  <div class="panel-heading"><div><h2>Meta de inspectores</h2><p>Solo administrador.</p></div></div>
-                  <form id="inspectorGoalForm">
-                    <label class="field-label">TIENDA<select id="goalStore" required></select></label>
-                    <div class="schedule-time-fields">
-                      <label class="field-label">INICIO<input id="goalStart" type="time" required /></label>
-                      <label class="field-label">FIN<input id="goalEnd" type="time" required /></label>
-                    </div>
-                    <label class="field-label">INSPECTORES ESPERADOS<input id="goalCount" type="number" min="0" max="99" step="1" value="0" required /></label>
-                    <button class="button button-soft full-width" type="submit">Guardar meta</button>
-                  </form>
-                </div>
               </article>
-              <article class="panel schedule-list-panel">
-                <div class="panel-heading schedule-list-heading"><div><h2>Turnos y asistencia</h2><p id="scheduleListCaption">Vista según tu rol</p></div></div>
-                <div class="table-scroll"><table class="schedule-table"><thead><tr><th>Tienda</th><th>Cargo</th><th>Persona</th><th>Horario</th><th>Inspectores / meta</th><th>Asistencia</th><th>Actualizado</th></tr></thead><tbody id="scheduleTable"></tbody></table></div>
+
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Cargos y turnos</h2><p>Supervisor PCP, Operador CECOM, Inspector PCP · Apertura / Cierre.</p></div></div>
+                <form id="schedulePositionForm">
+                  <label class="field-label">NUEVO CARGO</label>
+                  <div class="sched-inline-row">
+                    <input id="newPositionName" type="text" placeholder="Ej. Coordinador PCP" required />
+                    <button class="button button-soft" type="submit">+ Cargo</button>
+                  </div>
+                </form>
+                <div id="positionsChips" style="margin-top:8px"></div>
+
+                <form id="scheduleShiftForm" style="margin-top:14px">
+                  <label class="field-label">NUEVO TURNO (SIN HORA FIJA)</label>
+                  <div class="sched-inline-row">
+                    <input id="newShiftName" type="text" placeholder="Ej. Refuerzo" required />
+                    <button class="button button-soft" type="submit">+ Turno</button>
+                  </div>
+                </form>
+                <div id="shiftsChips" style="margin-top:8px"></div>
               </article>
             </div>
+
+            <article class="panel table-panel" style="margin-top:16px">
+              <div class="panel-heading schedule-list-heading">
+                <div><h2>Programación de turnos por persona</h2><p id="scheduleListCaption">Cambia Apertura / Cierre / Libre o da de baja al personal.</p></div>
+              </div>
+              <div class="table-scroll">
+                <table class="schedule-table">
+                  <thead>
+                    <tr>
+                      <th>Nombre y apellido</th>
+                      <th>Tienda</th>
+                      <th>Cargo</th>
+                      <th>Turno (fecha)</th>
+                      <th>Estado</th>
+                      <th>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="scheduleTable"></tbody>
+                </table>
+              </div>
+            </article>
           </section>
 
           <section class="page" id="page-usuarios">
@@ -501,6 +535,6 @@
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=18"></script>
+    <script src="./app.js?v=19"></script>
   </body>
 </html>
