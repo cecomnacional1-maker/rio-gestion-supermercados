@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=11" />
+    <link rel="stylesheet" href="./styles.css?v=13" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -126,6 +126,8 @@
             <div class="metric-grid">
               <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">♧</span><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="dashTotal" class="metric-value">—</strong><small id="dashScope">En tiendas seleccionadas</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="dashCoverage" class="metric-value">—</strong><small id="dashPending">Tiendas con conteo reportado</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">↗</span><span class="metric-label">CONTROL FINAL / EGRESO</span></div><strong id="dashEgrCount" class="metric-value">—</strong><small id="dashEgrStatus">Pendientes por confirmar</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">ÚLTIMO CIERRE / EGRESO</span></div><strong id="dashEgrLastStore" class="metric-value">—</strong><small>Tienda más reciente</small></article>
               <article class="metric-card recovery-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MONTO RECUPERADO</span></div><strong id="dashRecovered" class="metric-value">—</strong><small id="dashRecoveryPeriod">Recuperaciones en el período</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">CASOS DE HURTO</span></div><strong id="dashTheftCases" class="metric-value">—</strong><small id="dashTheftPeriod">Casos detectados en el período</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon amber">★</span><span class="metric-label">MÁS HURTOS DETECTADOS</span></div><strong id="dashTopTheftStore" class="metric-value">—</strong><small id="dashTopTheftCount">Tienda con más casos en el período</small></article>
@@ -151,7 +153,7 @@
 
           <section class="page" id="page-registros">
             <div class="page-heading">
-              <div><p class="eyebrow">FORMULARIOS OPERATIVOS · SUPABASE</p><h1 id="activeTemplateTitle">Conteo de Clientes (Afluencia)</h1><p class="subtitle" id="activeTemplateMeta">Código: CLI-CNT · Categoría: Operaciones</p></div>
+              <div><p class="eyebrow" id="activeTemplateEyebrow">FORMULARIOS OPERATIVOS · SUPABASE</p><h1 id="activeTemplateTitle">Conteo de Clientes (Afluencia)</h1><p class="subtitle" id="activeTemplateMeta">Código: CLI-CNT · Categoría: Operaciones</p></div>
               <button class="button button-soft" id="refreshTemplatesBtn" type="button">Actualizar</button>
             </div>
             <div class="format-pills" id="formatSelectorPills" style="display:none">
@@ -173,7 +175,7 @@
               <article class="panel">
                 <div class="panel-heading">
                   <div>
-                    <h2>Conteo por tienda</h2>
+                    <h2 id="summaryPanelTitle">Conteo por tienda</h2>
                     <p id="cliSummaryMeta">Últimos registros de CLI-CNT</p>
                   </div>
                 </div>
@@ -406,6 +408,6 @@
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=12"></script>
+    <script src="./app.js?v=13"></script>
   </body>
 </html>
