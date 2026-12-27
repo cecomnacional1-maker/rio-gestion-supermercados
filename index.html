@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=21" />
+    <link rel="stylesheet" href="./styles.css?v=22" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -94,7 +94,7 @@
             <button class="nav-link" data-page="registros" data-template="CLI-CNT"><span class="nav-icon">＋</span> Conteo de clientes</button>
             <button class="nav-link" data-page="registros" data-template="HUR-REG"><span class="nav-icon">!</span> Control de hurtos</button>
             <button class="nav-link" data-page="registros" data-template="CON-REG"><span class="nav-icon">◫</span> Consumos</button>
-            <button class="nav-link" data-page="registros" data-template="REC-FIN"><span class="nav-icon">$</span> Recuperación (Control final)</button>
+            <button class="nav-link" data-page="control-final"><span class="nav-icon">$</span> Recuperación (Control final)</button>
             <button class="nav-link" data-page="arqueos"><span class="nav-icon">⇄</span> Arqueos y Pago Móvil</button>
             <button class="nav-link" data-page="valijas"><span class="nav-icon">▣</span> Control de valijas</button>
 
@@ -163,12 +163,6 @@
               <div><p class="eyebrow" id="activeTemplateEyebrow">FORMULARIOS OPERATIVOS · SUPABASE</p><h1 id="activeTemplateTitle">Conteo de Clientes (Afluencia)</h1><p class="subtitle" id="activeTemplateMeta">Código: CLI-CNT · Categoría: Operaciones</p></div>
               <button class="button button-soft" id="refreshTemplatesBtn" type="button">Actualizar</button>
             </div>
-            <div class="format-pills" id="formatSelectorPills">
-              <button class="format-pill active" data-code="CLI-CNT" type="button">Conteo clientes</button>
-              <button class="format-pill" data-code="HUR-REG" type="button">Hurtos</button>
-              <button class="format-pill" data-code="CON-REG" type="button">Consumos</button>
-              <button class="format-pill" data-code="REC-FIN" type="button">Recuperación (Control final)</button>
-            </div>
             <div class="formats-grid">
               <article class="panel">
                 <form id="dynamicFormSubmission">
@@ -198,6 +192,86 @@
                       </tr>
                     </thead>
                     <tbody id="cliStoreSummaryTable"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" id="page-control-final">
+            <div class="page-heading">
+              <div>
+                <p class="eyebrow">CONTROL FINAL · RECUPERACIONES</p>
+                <h1>Recuperación en control final</h1>
+                <p class="subtitle">Registro rápido de montos recuperados ($ / Bs) y cierre por tienda.</p>
+              </div>
+              <button class="button button-soft" id="refreshControlFinalBtn" type="button">Actualizar</button>
+            </div>
+
+            <div class="metric-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:14px">
+              <article class="metric-card recovery-card">
+                <div class="metric-top"><span class="metric-label">TOTAL RECUPERADO ($)</span></div>
+                <strong id="cfTotalUsd" class="metric-value">$0</strong>
+                <small>Acumulado en control final</small>
+              </article>
+              <article class="metric-card">
+                <div class="metric-top"><span class="metric-label">TOTAL RECUPERADO (Bs)</span></div>
+                <strong id="cfTotalBs" class="metric-value">0 Bs</strong>
+                <small>Acumulado en bolívares</small>
+              </article>
+              <article class="metric-card highlight-card">
+                <div class="metric-top"><span class="metric-label">CASOS / CIERRES</span></div>
+                <strong id="cfTotalCases" class="metric-value">0</strong>
+                <small>Reportes asentados</small>
+              </article>
+            </div>
+
+            <div class="formats-grid">
+              <article class="panel">
+                <div class="panel-heading">
+                  <div><h2>Nuevo registro de control final</h2><p>Completa solo los datos necesarios y guarda.</p></div>
+                </div>
+                <form id="controlFinalForm">
+                  <label class="field-label">TIENDA<select id="cfStore" required></select></label>
+                  <div class="schedule-time-fields">
+                    <label class="field-label">FECHA<input id="cfDate" type="date" required /></label>
+                    <label class="field-label">TIPO DE CIERRE
+                      <select id="cfCloseType" required>
+                        <option value="Cierre de jornada">Cierre de jornada</option>
+                        <option value="Retención en caja">Retención en caja</option>
+                        <option value="Recuperación PCP">Recuperación PCP</option>
+                        <option value="Conciliación final">Conciliación final</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="schedule-time-fields">
+                    <label class="field-label">MONTO RECUPERADO ($)<input id="cfUsd" type="number" min="0" step="0.01" value="0" required /></label>
+                    <label class="field-label">MONTO RECUPERADO (Bs)<input id="cfBs" type="number" min="0" step="0.01" value="0" required /></label>
+                  </div>
+                  <label class="field-label">CASOS / ARTÍCULOS RECUPERADOS<input id="cfCases" type="number" min="0" step="1" value="1" required /></label>
+                  <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="cfNotes" type="text" placeholder="Ej. Mercancía recuperada en salida / acta #12" /></label>
+                  <button class="button button-primary full-width" type="submit">Guardar control final</button>
+                </form>
+              </article>
+
+              <article class="panel">
+                <div class="panel-heading">
+                  <div><h2>Historial de control final</h2><p>Últimos registros por tienda</p></div>
+                </div>
+                <div class="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Tienda</th>
+                        <th>Cierre</th>
+                        <th>Monto ($)</th>
+                        <th>Monto (Bs)</th>
+                        <th>Casos</th>
+                      </tr>
+                    </thead>
+                    <tbody id="controlFinalTable">
+                      <tr><td colspan="5">Sin registros aún.</td></tr>
+                    </tbody>
                   </table>
                 </div>
               </article>
@@ -514,6 +588,6 @@
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=21"></script>
+    <script src="./app.js?v=22"></script>
   </body>
 </html>
