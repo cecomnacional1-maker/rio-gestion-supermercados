@@ -507,6 +507,22 @@ function bindEvents() {
     return [];
   }
 
+  function isMidnightOptionalField(tplCode, field, index, totalFields) {
+    if (tplCode !== "CLI-CNT") return false;
+    const text = `${field?.key || ""} ${field?.label || ""}`.toLowerCase();
+    const matchesName =
+      text.includes("00:00") ||
+      text.includes("24:00") ||
+      text.includes("medianoche") ||
+      text.includes("midnight") ||
+      text.includes("corte_00") ||
+      text.includes("cierre_00") ||
+      text.includes("corte_4") ||
+      text.includes("ultimo");
+
+    return matchesName || (field?.type === "number" && index === totalFields - 1);
+  }
+
   function renderFields(tpl) {
     const container = document.getElementById("dynamicFormFields");
     const titleEl = document.getElementById("activeTemplateTitle");
@@ -523,18 +539,26 @@ function bindEvents() {
     }
 
     container.innerHTML = fields
-      .map((f) => {
-        const req = f.required ? "required" : "";
-        const defVal = f.default !== undefined && f.default !== null ? `value="${f.default}"` : "";
+      .map((f, idx) => {
+        const isMidnightOpt = isMidnightOptionalField(tpl.code, f, idx, fields.length);
+        const req = isMidnightOpt ? "" : "required";
+        const defVal =
+          f.default !== undefined && f.default !== null
+            ? `value="${f.default}"`
+            : isMidnightOpt && f.type === "number"
+            ? 'value="0"'
+            : "";
         const step = f.type === "number" ? 'step="any"' : "";
         const inputType = f.type === "time" ? "time" : f.type === "number" ? "number" : "text";
-        const optNote = tpl.code === "CLI-CNT" && f.type === "number" ? " (opcional · 0 si no aplica)" : "";
+        const labelText = isMidnightOpt
+          ? "CORTE 00:00 (SOLO TIENDAS CIERRE TARDÍO · 0 SI NO APLICA)"
+          : (f.label || f.key).toUpperCase();
 
         if (f.type === "select") {
           return `
             <label class="field-label">
               <span>${(f.label || f.key).toUpperCase()}</span>
-              <select name="${f.key}" ${req}>
+              <select name="${f.key}" required>
                 <option value="Retiro Parcial">Retiro Parcial</option>
                 <option value="Cierre Valija">Cierre Valija</option>
               </select>
@@ -542,7 +566,7 @@ function bindEvents() {
         }
         return `
           <label class="field-label">
-            <span>${(f.label || f.key).toUpperCase()}${optNote}</span>
+            <span>${labelText}</span>
             <input type="${inputType}" name="${f.key}" ${req} ${defVal} ${step} />
           </label>`;
       })
@@ -752,165 +776,4 @@ function bindEvents() {
     }
 
     const { data, error } = await sb
-      .from("form_submissions")
-      .select("id, store_id, status, answers_json, created_at")
-      .eq("template_id", tplId)
-      .order("created_at", { ascending: false })
-      .limit(30);
-
-    if (error) return showToast("Error cargando valijas: " + error.message);
-    valijasCache = data || [];
-
-    const storeName = (id) => (state.stores || []).find((s) => s.id === id)?.name || `Tienda ${id}`;
-    const pendientes = valijasCache.filter((v) => v.status === "en_transito");
-
-    if (pendingSel) {
-      pendingSel.innerHTML = pendientes.length
-        ? '<option value="">Selecciona una valija...</option>' +
-          pendientes
-            .map((v) => {
-              const a = v.answers_json || {};
-              return `<option value="${v.id}">${a.precinto || "Sin precinto"} · ${storeName(v.store_id)} (${fmt(a.retiro_usd, a.retiro_bs)})</option>`;
-            })
-            .join("")
-        : '<option value="">No hay valijas en tránsito</option>';
-    }
-
-    if (tbody) {
-      tbody.innerHTML = valijasCache.length
-        ? valijasCache
-            .map((v) => {
-              const a = v.answers_json || {};
-              const ent = a.entrega_usd !== undefined ? fmt(a.entrega_usd, a.entrega_bs) : "—";
-              const badge = v.status === "cuadrada" ? "Cuadrada" : v.status === "descuadre" ? "Descuadre" : "En tránsito";
-              const cls = v.status === "cuadrada" ? "success" : "";
-              return `<tr>
-              <td><strong>${a.precinto || "—"}</strong></td>
-              <td>${storeName(v.store_id)}</td>
-              <td>${fmt(a.retiro_usd, a.retiro_bs)}</td>
-              <td>${ent}</td>
-              <td><span class="status-tag ${cls}">${badge}</span></td>
-            </tr>`;
-            })
-            .join("")
-        : '<tr><td colspan="5">Sin valijas registradas aún.</td></tr>';
-    }
-  }
-
-  function bindValijas() {
-    document.querySelectorAll("#valijaTabs [data-valija-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#valijaTabs [data-valija-tab]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        const isRetiro = btn.dataset.valijaTab === "retiro";
-        document.getElementById("valijaTabRetiro").style.display = isRetiro ? "" : "none";
-        document.getElementById("valijaTabEntrega").style.display = isRetiro ? "none" : "";
-      });
-    });
-
-    document.getElementById("refreshValijasBtn")?.addEventListener("click", () => {
-      fillValStores();
-      loadValijas();
-    });
-
-    document.getElementById("valPendingSelect")?.addEventListener("change", (e) => {
-      const row = valijasCache.find((v) => String(v.id) === String(e.target.value));
-      const box = document.getElementById("valSelectedSummary");
-      if (!row) {
-        if (box) box.textContent = "Selecciona una valija pendiente para ver el monto retirado.";
-        return updateDiffPreview();
-      }
-      const a = row.answers_json || {};
-      if (box) box.textContent = `Retirado: ${fmt(a.retiro_usd, a.retiro_bs)} · Retiró: ${a.retira_por || "—"}`;
-      document.getElementById("valEntregaUsd").value = a.retiro_usd ?? 0;
-      document.getElementById("valEntregaBs").value = a.retiro_bs ?? 0;
-      updateDiffPreview();
-    });
-
-    document.getElementById("valEntregaUsd")?.addEventListener("input", updateDiffPreview);
-    document.getElementById("valEntregaBs")?.addEventListener("input", updateDiffPreview);
-
-    document.getElementById("valijaRetiroForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const tplId = await ensureValTemplate();
-      const sel = document.getElementById("valStore");
-      const store_id = Number(sel.value);
-      const region_id = Number(sel.selectedOptions[0]?.dataset.region) || null;
-      const answers_json = {
-        precinto: document.getElementById("valPrecinto").value.trim(),
-        retiro_usd: Number(document.getElementById("valRetiroUsd").value || 0),
-        retiro_bs: Number(document.getElementById("valRetiroBs").value || 0),
-        entrega_por: document.getElementById("valEntregaPor").value.trim(),
-        retira_por: document.getElementById("valRetiraPor").value.trim(),
-        retiro_obs: document.getElementById("valRetiroObs").value.trim(),
-        retiro_at: new Date().toISOString(),
-      };
-      const { error } = await sb.from("form_submissions").insert({
-        template_id: tplId,
-        region_id,
-        store_id,
-        submitted_by: state.profile?.id || null,
-        status: "en_transito",
-        answers_json,
-      });
-      if (error) return showToast("Error: " + error.message);
-      e.target.reset();
-      showToast("Retiro registrado (En tránsito).");
-      loadValijas();
-    });
-
-    document.getElementById("valijaEntregaForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const id = document.getElementById("valPendingSelect").value;
-      const row = valijasCache.find((v) => String(v.id) === String(id));
-      if (!row) return showToast("Selecciona una valija en tránsito.");
-
-      const a = { ...(row.answers_json || {}) };
-      const entUsd = Number(document.getElementById("valEntregaUsd").value || 0);
-      const entBs = Number(document.getElementById("valEntregaBs").value || 0);
-      const diffUsd = Number((entUsd - Number(a.retiro_usd || 0)).toFixed(2));
-      const diffBs = Number((entBs - Number(a.retiro_bs || 0)).toFixed(2));
-      const ok = Math.abs(diffUsd) < 0.01 && Math.abs(diffBs) < 0.01;
-
-      const updated = {
-        ...a,
-        entrega_usd: entUsd,
-        entrega_bs: entBs,
-        diff_usd: diffUsd,
-        diff_bs: diffBs,
-        recibe_por: document.getElementById("valRecibePor").value.trim(),
-        entrega_obs: document.getElementById("valEntregaObs").value.trim(),
-        entrega_at: new Date().toISOString(),
-      };
-
-      const { error } = await sb
-        .from("form_submissions")
-        .update({ status: ok ? "cuadrada" : "descuadre", answers_json: updated })
-        .eq("id", row.id);
-
-      if (error) return showToast("Error al confirmar entrega: " + error.message);
-      e.target.reset();
-      document.getElementById("valDiffPreview").textContent = "";
-      showToast(ok ? "Valija cuadrada correctamente." : "Valija guardada con DESCUADRE.");
-      loadValijas();
-    });
-
-    document.querySelector('.nav-link[data-page="valijas"]')?.addEventListener("click", () => {
-      fillValStores();
-      loadValijas();
-    });
-  }
-
-  window.refreshValijasModule = async () => {
-    fillValStores();
-    await loadValijas();
-  };
-
-  document.addEventListener("DOMContentLoaded", bindValijas);
-})();
-
-document.addEventListener("DOMContentLoaded", async () => {
-  bindEvents();
-  const { data } = await sb.auth.getSession();
-  bootstrapSession(data.session);
-});
+      .from("form
