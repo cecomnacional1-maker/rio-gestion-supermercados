@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=19" />
+    <link rel="stylesheet" href="./styles.css?v=20" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -33,9 +33,6 @@
       .formats-grid .panel{min-width:0}
       .formats-grid .table-scroll table{width:100%;table-layout:auto}
       #dynamicFormFields .field-label{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
-      .sched-inline-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
-      .sched-inline-row input,.sched-inline-row select{flex:1 1 140px;padding:8px 10px;border:1px solid #cbd5d8;border-radius:8px}
-      .sched-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eef6f7;color:#103b46;font-size:12px;font-weight:600;margin:3px}
       .sched-shift-select{padding:6px 8px;border:1px solid #cbd5d8;border-radius:8px;background:#fff;font-size:12px}
       .sched-mini-btn{padding:5px 8px;border-radius:8px;border:1px solid #cbd5d8;background:#f7fafa;color:#103b46;font-size:11px;font-weight:700;cursor:pointer}
       .sched-mini-btn.danger{border-color:#f3c6c6;background:#fdecec;color:#991b1b}
@@ -396,7 +393,7 @@
               <div>
                 <p class="eyebrow">PERSONAL · PLANIFICACIÓN DIARIA</p>
                 <h1>Horarios y asistencia</h1>
-                <p class="subtitle">Administra personal (nombre y apellido), cargos y turnos (Apertura / Cierre / Libre) por tienda.</p>
+                <p class="subtitle">Registra personal y asigna Apertura, Cierre, Intermedio o Libre por tienda.</p>
               </div>
               <button class="button button-soft" id="refreshScheduleBtn" type="button">Actualizar</button>
             </div>
@@ -404,8 +401,8 @@
             <div class="metric-grid schedule-metrics">
               <article class="metric-card"><div class="metric-top"><span class="metric-label">PERSONAL ACTIVO</span></div><strong id="scheduleStaffTotal" class="metric-value">0</strong><small>En el alcance filtrado</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">APERTURA</span></div><strong id="scheduleAperturaCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">CIERRE</span></div><strong id="scheduleCierreCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
-              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">LIBRES / PENDIENTES</span></div><strong id="scheduleLibreCount" class="metric-value">0</strong><small>Sin turno o día libre</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">INTERMEDIO</span></div><strong id="scheduleIntermedioCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">CIERRE / LIBRES</span></div><strong id="scheduleCierreLibreCount" class="metric-value">0 / 0</strong><small>Cierre y libres del día</small></article>
             </div>
 
             <div class="filter-strip schedule-filters">
@@ -416,40 +413,20 @@
 
             <div class="formats-grid" id="scheduleAdminCard">
               <article class="panel">
-                <div class="panel-heading"><div><h2>Agregar personal</h2><p>Nombre y apellido, tienda y cargo.</p></div></div>
+                <div class="panel-heading"><div><h2>Agregar personal</h2><p>Nombre y apellido, tienda, cargo y turno del día.</p></div></div>
                 <form id="scheduleStaffForm">
                   <label class="field-label">NOMBRE Y APELLIDO<input id="staffFullName" type="text" placeholder="Ej. Carlos Pérez" required /></label>
                   <label class="field-label">TIENDA<select id="staffStoreSelect" required></select></label>
                   <label class="field-label">CARGO<select id="staffPositionSelect" required></select></label>
+                  <label class="field-label">TURNO<select id="staffShiftSelect"></select></label>
                   <button class="button button-primary full-width" type="submit">Agregar persona</button>
                 </form>
-              </article>
-
-              <article class="panel">
-                <div class="panel-heading"><div><h2>Cargos y turnos</h2><p>Supervisor PCP, Operador CECOM, Inspector PCP · Apertura / Cierre.</p></div></div>
-                <form id="schedulePositionForm">
-                  <label class="field-label">NUEVO CARGO</label>
-                  <div class="sched-inline-row">
-                    <input id="newPositionName" type="text" placeholder="Ej. Coordinador PCP" required />
-                    <button class="button button-soft" type="submit">+ Cargo</button>
-                  </div>
-                </form>
-                <div id="positionsChips" style="margin-top:8px"></div>
-
-                <form id="scheduleShiftForm" style="margin-top:14px">
-                  <label class="field-label">NUEVO TURNO (SIN HORA FIJA)</label>
-                  <div class="sched-inline-row">
-                    <input id="newShiftName" type="text" placeholder="Ej. Refuerzo" required />
-                    <button class="button button-soft" type="submit">+ Turno</button>
-                  </div>
-                </form>
-                <div id="shiftsChips" style="margin-top:8px"></div>
               </article>
             </div>
 
             <article class="panel table-panel" style="margin-top:16px">
               <div class="panel-heading schedule-list-heading">
-                <div><h2>Programación de turnos por persona</h2><p id="scheduleListCaption">Cambia Apertura / Cierre / Libre o da de baja al personal.</p></div>
+                <div><h2>Programación de turnos por persona</h2><p id="scheduleListCaption">Cambia Apertura / Cierre / Intermedio / Libre o da de baja al personal.</p></div>
               </div>
               <div class="table-scroll">
                 <table class="schedule-table">
@@ -535,6 +512,6 @@
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=19"></script>
+    <script src="./app.js?v=20"></script>
   </body>
 </html>
