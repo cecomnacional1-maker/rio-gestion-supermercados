@@ -6,12 +6,12 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=25" />
+    <link rel="stylesheet" href="./styles.css?v=26" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
       .auth-card{width:100%;max-width:400px;background:#fff;border-radius:16px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.28)}
-      .auth-card h2{margin:6px 0 4px;color:#103b46}
+      .auth-card h2{margin:6px 0 4px;color:var(--deep)}
       .auth-card p{margin:0 0 18px;color:#556b72;font-size:14px}
       .auth-field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;font-size:12px;font-weight:600;color:#334b52}
       .auth-field input{padding:11px 12px;border:1px solid #cbd5d8;border-radius:10px;font-size:14px}
@@ -24,16 +24,16 @@
       .auth-logo-wrap .logo-rio-img{height:44px;max-width:180px}
       .sidebar-group-label{margin:12px 12px 6px;font-size:11px;font-weight:700;letter-spacing:.06em;opacity:.65;text-transform:uppercase}
       .format-pills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
-      .format-pill{padding:7px 12px;border-radius:999px;border:1px solid #cbd5d8;background:#f7fafa;color:#103b46;font-size:12px;font-weight:600;cursor:pointer}
-      .format-pill.active{background:#103b46;color:#fff;border-color:#103b46}
+      .format-pill{padding:7px 12px;border-radius:999px;border:1px solid #cbd5d8;background:#f7fafa;color:var(--deep);font-size:12px;font-weight:600;cursor:pointer}
+      .format-pill.active{background:var(--deep);color:#fff;border-color:var(--deep)}
       #arqueoTabs, #valijaTabs { position: relative; z-index: 5; }
       #arqueoTabs .format-pill, #valijaTabs .format-pill { pointer-events: auto; cursor: pointer; position: relative; }
-      .clock-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:#eef6f7;color:#103b46;font-size:12px;font-weight:700;white-space:nowrap}
+      .clock-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--mint);color:var(--deep);font-size:12px;font-weight:700;white-space:nowrap}
       .formats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:14px}
       .formats-grid .panel{min-width:0}
       .formats-grid .table-scroll table{width:100%;table-layout:auto}
       .sched-shift-select{padding:6px 8px;border:1px solid #cbd5d8;border-radius:8px;background:#fff;font-size:12px}
-      .sched-mini-btn{padding:5px 8px;border-radius:8px;border:1px solid #cbd5d8;background:#f7fafa;color:#103b46;font-size:11px;font-weight:700;cursor:pointer}
+      .sched-mini-btn{padding:5px 8px;border-radius:8px;border:1px solid #cbd5d8;background:#f7fafa;color:var(--deep);font-size:11px;font-weight:700;cursor:pointer}
       .sched-mini-btn.danger{border-color:#f3c6c6;background:#fdecec;color:#991b1b}
     </style>
   </head>
@@ -248,7 +248,7 @@
                     <label class="field-label">MONTO RECUPERADO (Bs)<input id="cfBs" type="number" min="0" step="0.01" value="0" required /></label>
                     <label class="field-label">TASA BCV DEL DÍA (Bs/$)<input id="cfRate" type="number" min="0.01" step="0.0001" placeholder="Cargando..." required /></label>
                   </div>
-                  <div id="cfUsdPreview" style="margin:4px 0 12px;padding:10px 12px;border-radius:10px;background:#eef6f7;color:#103b46;font-size:13px;font-weight:700;">
+                  <div id="cfUsdPreview" style="margin:4px 0 12px;padding:10px 12px;border-radius:10px;background:var(--mint);color:var(--deep);font-size:13px;font-weight:700;">
                     Equivalente calculado: $0,00 USD
                   </div>
                   <label class="field-label">CASOS / ARTÍCULOS RECUPERADOS<input id="cfCases" type="number" min="0" step="1" value="1" required /></label>
@@ -316,7 +316,7 @@
                 <div class="panel-heading"><div><h2>Registrar visual y conciliación</h2><p>Selecciona el N° de arqueo recibido para asentar la revisión visual.</p></div></div>
                 <form id="arqueoVisualForm">
                   <label class="field-label">N° DE ARQUEO PENDIENTE DE VISUAL<select id="arqPendingSelect" required></select></label>
-                  <div id="arqSelectedSummary" style="margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:#eef6f7;color:#103b46;font-size:13px;">
+                  <div id="arqSelectedSummary" style="margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:var(--mint);color:var(--deep);font-size:13px;">
                     Selecciona un arqueo pendiente para ver el monto recibido.
                   </div>
                   <div class="schedule-time-fields">
@@ -374,7 +374,7 @@
                 <div class="panel-heading"><div><h2>Confirmar entrega y cuadre</h2><p>Selecciona una valija pendiente para comparar el monto.</p></div></div>
                 <form id="valijaEntregaForm">
                   <label class="field-label">VALIJA EN TRÁNSITO<select id="valPendingSelect" required></select></label>
-                  <div id="valSelectedSummary" style="margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:#eef6f7;color:#103b46;font-size:13px;">
+                  <div id="valSelectedSummary" style="margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:var(--mint);color:var(--deep);font-size:13px;">
                     Selecciona una valija pendiente para ver el monto retirado.
                   </div>
                   <div class="schedule-time-fields">
@@ -644,6 +644,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=27"></script>
+    <script charset="utf-8" src="./app.js?v=28"></script>
   </body>
 </html>
