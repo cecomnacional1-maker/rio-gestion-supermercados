@@ -417,3 +417,60 @@
                   <label class="field-label">CARGO<select id="shiftPosition"><option value="inspector">Inspector</option><option value="operator">Operador</option><option value="supervisor">Supervisor</option></select></label>
                   <label class="field-label">PERSONAL<select id="shiftOperator" required></select></label>
                   <div class="schedule-time-fields">
+                    <label class="field-label">INICIO<input id="shiftStart" type="time" required /></label>
+                    <label class="field-label">FIN<input id="shiftEnd" type="time" required /></label>
+                  </div>
+                  <button class="button button-primary full-width" type="submit">Guardar turno</button>
+                </form>
+                <div class="schedule-goal-box" id="goalCard">
+                  <div class="panel-heading"><div><h2>Meta de inspectores</h2><p>Solo administrador.</p></div></div>
+                  <form id="inspectorGoalForm">
+                    <label class="field-label">TIENDA<select id="goalStore" required></select></label>
+                    <div class="schedule-time-fields">
+                      <label class="field-label">INICIO<input id="goalStart" type="time" required /></label>
+                      <label class="field-label">FIN<input id="goalEnd" type="time" required /></label>
+                    </div>
+                    <label class="field-label">INSPECTORES ESPERADOS<input id="goalCount" type="number" min="0" max="99" step="1" value="0" required /></label>
+                    <button class="button button-soft full-width" type="submit">Guardar meta</button>
+                  </form>
+                </div>
+              </article>
+              <article class="panel schedule-list-panel">
+                <div class="panel-heading schedule-list-heading"><div><h2>Turnos y asistencia</h2><p id="scheduleListCaption">Vista según tu rol</p></div></div>
+                <div class="table-scroll"><table class="schedule-table"><thead><tr><th>Tienda</th><th>Cargo</th><th>Persona</th><th>Horario</th><th>Inspectores / meta</th><th>Asistencia</th><th>Actualizado</th></tr></thead><tbody id="scheduleTable"></tbody></table></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" id="page-usuarios">
+            <div class="page-heading"><div><p class="eyebrow">ACCESO JERÁRQUICO</p><h1>Usuarios y permisos</h1><p class="subtitle">Crea o bloquea cuentas según tu alcance (vía Edge Function manage-users).</p></div></div>
+            <div class="users-grid">
+              <article class="panel" id="createUserCard">
+                <h2>Crear usuario</h2>
+                <form id="createUserForm">
+                  <label class="field-label">USUARIO<input id="newUsername" type="text" required placeholder="ej. sup_marques" /></label>
+                  <label class="field-label">NOMBRE COMPLETO<input id="newFullName" type="text" required /></label>
+                  <label class="field-label">CONTRASEÑA (MÍN. 8)<input id="newPassword" type="password" minlength="8" required /></label>
+                  <label class="field-label">ROL<select id="newRole"></select></label>
+                  <label class="field-label">REGIÓN<select id="newRegion"></select></label>
+                  <label class="field-label">TIENDA<select id="newStore"></select></label>
+                  <button class="button button-primary full-width" type="submit">Crear cuenta</button>
+                </form>
+              </article>
+              <article class="panel">
+                <h2>Usuarios en tu alcance</h2>
+                <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page placeholder-page" id="page-pernocta"><div class="placeholder-icon">⌂</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Reporte de pernocta</h1><p>Pendiente de implementar.</p></section>
+          <section class="page placeholder-page" id="page-historial"><div class="placeholder-icon">▤</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Historial y exportaciones</h1><p>Pendiente de implementar.</p></section>
+        </main>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="./app.js?v=15"></script>
+  </body>
+</html>
