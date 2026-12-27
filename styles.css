@@ -21,19 +21,24 @@
   --mint: #eaf2fa;
 }
 :root[data-role="coordinator"] {
+  --teal: #276749;
+  --deep: #17432f;
+  --mint: #e8f3ec;
+}
+:root[data-role="supervisor"] {
+  --teal: #a85b12;
+  --deep: #733d0c;
+  --mint: #fff0df;
+}
+:root[data-role="operator"] {
+  --teal: #b24c43;
+  --deep: #73332d;
+  --mint: #fff0ed;
+}
+:root[data-theme="admin-violet"] {
   --teal: #7652a5;
   --deep: #4f3672;
   --mint: #f2ebfa;
-}
-:root[data-role="supervisor"] {
-  --teal: #2f8052;
-  --deep: #1e5938;
-  --mint: #eaf5ed;
-}
-:root[data-role="operator"] {
-  --teal: #a66914;
-  --deep: #6d440c;
-  --mint: #fff4df;
 }
 
 * { box-sizing: border-box; }
