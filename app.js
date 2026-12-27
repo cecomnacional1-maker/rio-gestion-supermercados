@@ -58,6 +58,16 @@ function getActorName() {
   );
 }
 
+async function getValidAccessToken() {
+  const { data: sessData } = await sb.auth.getSession();
+  const currentToken = sessData?.session?.access_token;
+  if (currentToken) return currentToken;
+
+  const { data: refreshed, error } = await sb.auth.refreshSession();
+  if (error || !refreshed?.session?.access_token) return null;
+  return refreshed.session.access_token;
+}
+
 function updateLiveClock() {
   const el = $("liveClock");
   if (!el) return;
@@ -349,10 +359,9 @@ async function loadUsers() {
     btn.addEventListener("click", async () => {
       const target_user_id = btn.getAttribute("data-toggle-user");
       const active = btn.getAttribute("data-active") === "1";
-      const { data: refreshed, error: authErr } = await sb.auth.refreshSession();
-      const accessToken = refreshed?.session?.access_token;
-      if (authErr || !accessToken) {
-        return showToast("Sesión expirada. Vuelve a iniciar sesión.");
+      const accessToken = await getValidAccessToken();
+      if (!accessToken) {
+        return showToast("Sesión expirada. Haz Salir y vuelve a iniciar sesión.");
       }
 
       const { data: fnData, error: fnErr } = await sb.functions.invoke("manage-users", {
@@ -614,10 +623,9 @@ function bindEvents() {
 
   $("createUserForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const { data: refreshed, error: authErr } = await sb.auth.refreshSession();
-    const accessToken = refreshed?.session?.access_token;
-    if (authErr || !accessToken) {
-      return showToast("Sesión expirada. Vuelve a iniciar sesión.");
+    const accessToken = await getValidAccessToken();
+    if (!accessToken) {
+      return showToast("Sesión expirada. Haz Salir y vuelve a iniciar sesión.");
     }
 
     const payload = {
