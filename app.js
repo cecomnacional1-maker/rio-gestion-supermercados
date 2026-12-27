@@ -24,6 +24,7 @@ const state = {
   afluenciaGroup: "day",
   afluenciaCsvRows: [],
   historyRows: [],
+  historyDownloadUrl: "",
 };
 
 const ROLE_LABELS = {
@@ -2187,16 +2188,24 @@ function bindEvents() {
       ),
     ].join("\r\n");
     const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    if (state.historyDownloadUrl) URL.revokeObjectURL(state.historyDownloadUrl);
+    state.historyDownloadUrl = URL.createObjectURL(blob);
     const from = $("historyDateFrom")?.value || "inicio";
     const to = $("historyDateTo")?.value || "hoy";
-    link.href = url;
-    link.download = `historial-rio-${from}-${to}.csv`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const filename = `historial-rio-${from}-${to}.csv`;
+    const downloadLink = $("historyDownloadFallback");
+    if (!downloadLink) {
+      return showToast("No se encontró el enlace de descarga. Actualiza la página e inténtalo de nuevo.");
+    }
+    downloadLink.href = state.historyDownloadUrl;
+    downloadLink.download = filename;
+    downloadLink.hidden = false;
+    $("historyDownloadFallbackWrap").hidden = false;
+    downloadLink.click();
+    $("historyStatus").textContent =
+      `Se solicitó la descarga de ${state.historyRows.length.toLocaleString("es-VE")} registros. ` +
+      "Si no comenzó automáticamente, pulsa el enlace de descarga que aparece debajo.";
+    showToast("Archivo preparado para Excel.");
   });
   document.querySelectorAll(".group-tab[data-group]").forEach((button) => {
     button.addEventListener("click", () => {
