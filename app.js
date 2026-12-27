@@ -117,7 +117,7 @@ function applyRolePermissions() {
       const el = document.querySelector(`.nav-link[data-page="${p}"]`);
       if (el) el.style.display = "none";
     });
-    switchPage("afluencia");
+    switchPage("registros");
   }
 
   const capEditor = $("fuelCapacityEditor");
@@ -510,17 +510,38 @@ function bindEvents() {
   function isMidnightOptionalField(tplCode, field, index, totalFields) {
     if (tplCode !== "CLI-CNT") return false;
     const text = `${field?.key || ""} ${field?.label || ""}`.toLowerCase();
-    const matchesName =
+    return (
       text.includes("00:00") ||
       text.includes("24:00") ||
       text.includes("medianoche") ||
       text.includes("midnight") ||
       text.includes("corte_00") ||
       text.includes("cierre_00") ||
-      text.includes("corte_4") ||
-      text.includes("ultimo");
+      (field?.type === "number" && index === totalFields - 1)
+    );
+  }
 
-    return matchesName || (field?.type === "number" && index === totalFields - 1);
+  function getMilitaryLabel(tplCode, field, index, totalFields) {
+    const raw = (field?.label || field?.key || "").toUpperCase();
+    if (tplCode !== "CLI-CNT") return raw;
+
+    const text = `${field?.key || ""} ${field?.label || ""}`.toLowerCase();
+    if (text.includes("12:00") || (field?.type === "number" && index === 0)) {
+      return "CORTE 12:00 (MEDIODÍA)";
+    }
+    if (text.includes("03:00") || text.includes("15:00") || text.includes("3:00") || (field?.type === "number" && index === 1)) {
+      return "CORTE 15:00";
+    }
+    if (text.includes("06:00") || text.includes("18:00") || text.includes("6:00") || (field?.type === "number" && index === 2)) {
+      return "CORTE 18:00";
+    }
+    if (text.includes("10:00") || text.includes("22:00") || (field?.type === "number" && index === 3)) {
+      return "CORTE 22:00";
+    }
+    if (isMidnightOptionalField(tplCode, field, index, totalFields)) {
+      return "CORTE 00:00 (SOLO TIENDAS CIERRE TARDÍO · 0 SI NO APLICA)";
+    }
+    return raw;
   }
 
   function renderFields(tpl) {
@@ -550,9 +571,7 @@ function bindEvents() {
             : "";
         const step = f.type === "number" ? 'step="any"' : "";
         const inputType = f.type === "time" ? "time" : f.type === "number" ? "number" : "text";
-        const labelText = isMidnightOpt
-          ? "CORTE 00:00 (SOLO TIENDAS CIERRE TARDÍO · 0 SI NO APLICA)"
-          : (f.label || f.key).toUpperCase();
+        const labelText = getMilitaryLabel(tpl.code, f, idx, fields.length);
 
         if (f.type === "select") {
           return `
