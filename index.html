@@ -79,12 +79,12 @@
           <div class="sidebar-heading">MENÚ PRINCIPAL</div>
           <nav>
             <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span> Resumen</button>
-            <button class="nav-link" data-page="registros" data-template="CLI-CNT"><span class="nav-icon">＋</span> Formatos y registros</button>
             <button class="nav-link" data-page="afluencia"><span class="nav-icon">↗</span> Afluencia de clientes</button>
             <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
             <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Reporte de pernocta</button>
 
             <div class="sidebar-group-label">Formatos activos (6)</div>
+            <button class="nav-link" data-page="registros" data-template="CLI-CNT"><span class="nav-icon">＋</span> Conteo de clientes</button>
             <button class="nav-link" data-page="registros" data-template="HUR-REG"><span class="nav-icon">!</span> Control de hurtos</button>
             <button class="nav-link" data-page="registros" data-template="CON-REG"><span class="nav-icon">◫</span> Consumos</button>
             <button class="nav-link" data-page="registros" data-template="ARQ-PMV"><span class="nav-icon">⇄</span> Arqueos y Pago Móvil</button>
@@ -127,7 +127,7 @@
               <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">♧</span><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="dashTotal" class="metric-value">—</strong><small id="dashScope">En tiendas seleccionadas</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="dashCoverage" class="metric-value">—</strong><small id="dashPending">Tiendas con conteo reportado</small></article>
               <article class="metric-card recovery-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MONTO RECUPERADO</span></div><strong id="dashRecovered" class="metric-value">—</strong><small id="dashRecoveryPeriod">Recuperaciones en el período</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-icon coral">◉</span><span class="metric-label">CASOS DE HURTO</span></div><strong id="dashTheftCases" class="metric-value">—</strong><small id="dashTheftPeriod">Casos detectados en el período</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">CASOS DE HURTO</span></div><strong id="dashTheftCases" class="metric-value">—</strong><small id="dashTheftPeriod">Casos detectados en el período</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon amber">★</span><span class="metric-label">MÁS HURTOS DETECTADOS</span></div><strong id="dashTopTheftStore" class="metric-value">—</strong><small id="dashTopTheftCount">Tienda con más casos en el período</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MAYOR MONTO RECUPERADO</span></div><strong id="dashTopRecoveryStore" class="metric-value">—</strong><small id="dashTopRecoveryAmount">Tienda con más recuperaciones en el período</small></article>
             </div>
@@ -151,7 +151,7 @@
 
           <section class="page" id="page-registros">
             <div class="page-heading">
-              <div><p class="eyebrow">FORMULARIOS DINÁMICOS · SUPABASE</p><h1>Formatos y registros</h1><p class="subtitle">Llena los 6 formatos operativos activos (cortes de 12:00 PM opcionales en conteo de clientes; sin muelle).</p></div>
+              <div><p class="eyebrow">FORMULARIOS DINÁMICOS · SUPABASE</p><h1>Formatos y registros</h1><p class="subtitle">Llena los 6 formatos operativos activos (solo cierre tardío 00:00 opcional en conteo de clientes; sin muelle).</p></div>
               <button class="button button-soft" id="refreshTemplatesBtn" type="button">Actualizar plantillas</button>
             </div>
             <div class="format-pills" id="formatSelectorPills">
