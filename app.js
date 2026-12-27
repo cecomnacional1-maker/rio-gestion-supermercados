@@ -427,7 +427,7 @@ window.refreshDashboardIndicators = async () => {
       : "Sin arqueo";
   }
   if ($("dashArqStatus")) {
-    $("dashArqStatus").textContent = arqOpen.length === 0 ? "Arqueos cuadrados" : `${arqOpen.length} por cuadrar`;
+    $("dashArqStatus").textContent = arqOpen.length === 0 ? "Visual al día" : `${arqOpen.length} en visual`;
   }
 };
 
@@ -948,7 +948,7 @@ function bindEvents() {
   });
 })();
 
-/* === MÓDULO ARQUEOS Y PAGO MÓVIL (2 PASOS: APERTURA + CIERRE) === */
+/* === MÓDULO ARQUEOS Y PAGO MÓVIL (RECEPCIÓN + VISUAL / CONCILIACIÓN) === */
 (() => {
   let arqueosCache = [];
   let arqTemplateId = null;
@@ -969,6 +969,17 @@ function bindEvents() {
     sel.innerHTML = list.map((s) => `<option value="${s.id}" data-region="${s.region_id ?? ""}">${s.name}</option>`).join("");
   }
 
+  function setArqueoTab(tabName) {
+    const isVisual = tabName === "visual";
+    document.querySelectorAll("#arqueoTabs [data-arqueo-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.arqueoTab === (isVisual ? "visual" : "recepcion"));
+    });
+    const recPanel = document.getElementById("arqueoTabRecepcion");
+    const visPanel = document.getElementById("arqueoTabVisual");
+    if (recPanel) recPanel.style.display = isVisual ? "none" : "";
+    if (visPanel) visPanel.style.display = isVisual ? "" : "none";
+  }
+
   function updateDiffPreview() {
     const id = document.getElementById("arqPendingSelect")?.value;
     const row = arqueosCache.find((v) => String(v.id) === String(id));
@@ -983,8 +994,8 @@ function bindEvents() {
     const ok = Math.abs(dUsd) < 0.01 && Math.abs(dBs) < 0.01;
     preview.style.color = ok ? "#0e6b4f" : "#b42318";
     preview.textContent = ok
-      ? "CUADRADO: Diferencia $0.00 / Bs 0.00"
-      : `DESCUADRE: Diferencia $${dUsd.toFixed(2)} / Bs ${dBs.toFixed(2)}`;
+      ? "CONCILIADO: Diferencia $0.00 / Bs 0.00"
+      : `DESCUADRE EN VISUAL: Diferencia $${dUsd.toFixed(2)} / Bs ${dBs.toFixed(2)}`;
   }
 
   async function loadArqueos() {
@@ -1007,18 +1018,19 @@ function bindEvents() {
     arqueosCache = data || [];
 
     const storeName = (id) => (state.stores || []).find((s) => s.id === id)?.name || `Tienda ${id}`;
-    const abiertos = arqueosCache.filter((v) => v.status === "abierto");
+    const pendientes = arqueosCache.filter((v) => v.status === "abierto");
 
     if (pendingSel) {
-      pendingSel.innerHTML = abiertos.length
-        ? '<option value="">Selecciona un arqueo...</option>' +
-          abiertos
+      pendingSel.innerHTML = pendientes.length
+        ? '<option value="">Selecciona un N° de arqueo...</option>' +
+          pendientes
             .map((v) => {
               const a = v.answers_json || {};
-              return `<option value="${v.id}">${a.ref || "Sin ref."} · ${storeName(v.store_id)} (${fmt(a.init_usd, a.init_bs)})</option>`;
+              const num = a.arqueo_num || a.ref || "Sin N°";
+              return `<option value="${v.id}">${num} · ${storeName(v.store_id)} (${fmt(a.init_usd, a.init_bs)})</option>`;
             })
             .join("")
-        : '<option value="">No hay arqueos abiertos</option>';
+        : '<option value="">No hay arqueos pendientes de visual</option>';
     }
 
     if (tbody) {
@@ -1026,11 +1038,13 @@ function bindEvents() {
         ? arqueosCache
             .map((v) => {
               const a = v.answers_json || {};
+              const num = a.arqueo_num || a.ref || "—";
               const fin = a.close_usd !== undefined ? fmt(a.close_usd, a.close_bs) : "—";
-              const badge = v.status === "cuadrado" ? "Cuadrado" : v.status === "descuadre" ? "Descuadre" : "Abierto";
+              const badge =
+                v.status === "cuadrado" ? "Conciliado" : v.status === "descuadre" ? "Descuadre" : "Pendiente visual";
               const cls = v.status === "cuadrado" ? "success" : "";
               return `<tr>
-              <td><strong>${a.ref || "—"}</strong></td>
+              <td><strong>${num}</strong><br><small>${a.ref || ""}</small></td>
               <td>${storeName(v.store_id)}</td>
               <td>${fmt(a.init_usd, a.init_bs)}</td>
               <td>${fin}</td>
@@ -1043,15 +1057,15 @@ function bindEvents() {
   }
 
   function bindArqueos() {
-    document.querySelectorAll("#arqueoTabs [data-arqueo-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#arqueoTabs [data-arqueo-tab]").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        const isOpen = btn.dataset.arqueoTab === "apertura";
-        document.getElementById("arqueoTabApertura").style.display = isOpen ? "" : "none";
-        document.getElementById("arqueoTabCierre").style.display = isOpen ? "none" : "";
+    const tabsWrap = document.getElementById("arqueoTabs");
+    if (tabsWrap && !tabsWrap.dataset.bound) {
+      tabsWrap.dataset.bound = "1";
+      tabsWrap.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-arqueo-tab]");
+        if (!btn) return;
+        setArqueoTab(btn.dataset.arqueoTab);
       });
-    });
+    }
 
     document.getElementById("refreshArqueosBtn")?.addEventListener("click", async () => {
       fillArqStores();
@@ -1062,11 +1076,11 @@ function bindEvents() {
       const row = arqueosCache.find((v) => String(v.id) === String(e.target.value));
       const box = document.getElementById("arqSelectedSummary");
       if (!row) {
-        if (box) box.textContent = "Selecciona un arqueo pendiente para ver el monto inicial.";
+        if (box) box.textContent = "Selecciona un arqueo pendiente para ver el monto recibido.";
         return updateDiffPreview();
       }
       const a = row.answers_json || {};
-      if (box) box.textContent = `Inicial: ${fmt(a.init_usd, a.init_bs)} · Cajero: ${a.cajero || "—"}`;
+      if (box) box.textContent = `N° ${a.arqueo_num || "—"} · Recibido: ${fmt(a.init_usd, a.init_bs)} · Caja: ${a.cajero || "—"}`;
       document.getElementById("arqCloseUsd").value = a.init_usd ?? 0;
       document.getElementById("arqCloseBs").value = a.init_bs ?? 0;
       updateDiffPreview();
@@ -1075,7 +1089,7 @@ function bindEvents() {
     document.getElementById("arqCloseUsd")?.addEventListener("input", updateDiffPreview);
     document.getElementById("arqCloseBs")?.addEventListener("input", updateDiffPreview);
 
-    document.getElementById("arqueoAperturaForm")?.addEventListener("submit", async (e) => {
+    document.getElementById("arqueoRecepcionForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const tplId = await ensureArqTemplate();
       if (!tplId) return showToast("No se encontró la plantilla ARQ-PMV.");
@@ -1083,6 +1097,7 @@ function bindEvents() {
       const store_id = Number(sel.value);
       const region_id = Number(sel.selectedOptions[0]?.dataset.region) || null;
       const answers_json = {
+        arqueo_num: document.getElementById("arqNumero").value.trim(),
         ref: document.getElementById("arqRef").value.trim(),
         init_usd: Number(document.getElementById("arqInitUsd").value || 0),
         init_bs: Number(document.getElementById("arqInitBs").value || 0),
@@ -1101,15 +1116,15 @@ function bindEvents() {
       });
       if (error) return showToast("Error: " + error.message);
       e.target.reset();
-      showToast("Arqueo registrado (Abierto).");
+      showToast("Arqueo recibido (Pendiente visual).");
       await Promise.all([loadArqueos(), window.refreshDashboardIndicators()]);
     });
 
-    document.getElementById("arqueoCierreForm")?.addEventListener("submit", async (e) => {
+    document.getElementById("arqueoVisualForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const id = document.getElementById("arqPendingSelect").value;
       const row = arqueosCache.find((v) => String(v.id) === String(id));
-      if (!row) return showToast("Selecciona un arqueo abierto.");
+      if (!row) return showToast("Selecciona un arqueo pendiente de visual.");
 
       const a = { ...(row.answers_json || {}) };
       const closeUsd = Number(document.getElementById("arqCloseUsd").value || 0);
@@ -1134,10 +1149,10 @@ function bindEvents() {
         .update({ status: ok ? "cuadrado" : "descuadre", answers_json: updated })
         .eq("id", row.id);
 
-      if (error) return showToast("Error al confirmar cierre: " + error.message);
+      if (error) return showToast("Error al registrar visual: " + error.message);
       e.target.reset();
       document.getElementById("arqDiffPreview").textContent = "";
-      showToast(ok ? "Arqueo cuadrado correctamente." : "Arqueo guardado con DESCUADRE.");
+      showToast(ok ? "Arqueo conciliado correctamente." : "Arqueo registrado con DESCUADRE.");
       await Promise.all([loadArqueos(), window.refreshDashboardIndicators()]);
     });
 
