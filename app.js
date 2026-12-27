@@ -306,7 +306,8 @@ async function loadFuelLogs() {
       return `
         <tr>
           <td><strong>${store.name}</strong></td>
-          <td>${avail !== null ? `${formatNum(avail)} L` : "Sin reporte"}</td> <td>${pct !== null ? `${pct}%` : "—"}</td>
+          <td>${avail !== null ? `${formatNum(avail)} L` : "Sin reporte"}</td>
+          <td>${pct !== null ? `${pct}%` : "—"}</td>
           <td><span class="status-tag ${pct !== null && pct >= 25 ? "success" : ""}">${
             pct === null ? "Pendiente" : pct < 25 ? "Bajo" : "Al día"
           }</span></td>
@@ -319,4 +320,597 @@ function subscribeAlarms() {
   if (state.alarmChannel) sb.removeChannel(state.alarmChannel);
   state.alarmChannel = sb
     .channel("rio-alarms")
-    .on("postgres_changes",
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "alert_triggers" }, (payload) => {
+      const row = payload.new || {};
+      startAlarmUI(
+        row.title || "Alerta CECOM / Admin",
+        row.message || "Revisar reportes pendientes de gasoil / cierre."
+      );
+    })
+    .subscribe();
+}
+
+async function bootstrapSession(session) {
+  if (!session) {
+    $("authOverlay").classList.remove("hidden");
+    return;
+  }
+
+  state.user = session.user;
+  const { data: profile, error } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+
+  if (error || !profile || !profile.active) {
+    await sb.auth.signOut();
+    $("loginError").textContent = "Perfil inactivo o sin permisos.";
+    $("authOverlay").classList.remove("hidden");
+    return;
+  }
+
+  state.profile = profile;
+  $("authOverlay").classList.add("hidden");
+  applyRolePermissions();
+  await loadCatalogs();
+  await Promise.all([loadUsers(), loadFuelLogs()]);
+  subscribeAlarms();
+
+  if (typeof window.initDynamicFormatsModule === "function") {
+    await window.initDynamicFormatsModule();
+  }
+  if (typeof window.refreshValijasModule === "function") {
+    await window.refreshValijasModule();
+  }
+}
+
+function bindEvents() {
+  document.querySelectorAll(".nav-link").forEach((btn) => {
+    btn.addEventListener("click", () => switchPage(btn.dataset.page));
+  });
+  document.querySelectorAll("[data-go]").forEach((btn) => {
+    btn.addEventListener("click", () => switchPage(btn.dataset.go));
+  });
+
+  $("menuToggle")?.addEventListener("click", () => document.body.classList.toggle("menu-open"));
+  $("scrim")?.addEventListener("click", () => document.body.classList.remove("menu-open"));
+
+  $("loginForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("loginError").textContent = "";
+    const username = $("loginUsername").value.trim().toLowerCase();
+    const password = $("loginPassword").value;
+    const email = username.includes("@") ? username : `${username}@rio.local`;
+
+    $("loginSubmit").disabled = true;
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    $("loginSubmit").disabled = false;
+
+    if (error) {
+      $("loginError").textContent = "Usuario o contraseña incorrectos.";
+      return;
+    }
+    bootstrapSession(data.session);
+  });
+
+  $("logoutBtn")?.addEventListener("click", async () => {
+    stopAlarmUI();
+    await sb.auth.signOut();
+    location.reload();
+  });
+
+  $("alarmSoundBtn")?.addEventListener("click", () => {
+    playBeep();
+    showToast("Sonido de alarma habilitado.");
+  });
+  $("alarmDismissBtn")?.addEventListener("click", stopAlarmUI);
+  $("alarmTriggerBtn")?.addEventListener("click", async () => {
+    const { error } = await sb.from("alert_triggers").insert({
+      title: "Alerta semanal de gasoil",
+      message: `Disparada por ${state.profile.full_name || state.profile.username}. Reportar nivel disponible.`,
+      created_by: state.profile.id,
+    });
+    if (error) return showToast("Error al disparar alarma: " + error.message);
+    showToast("Alarma enviada en tiempo real.");
+  });
+
+  $("fuelStore")?.addEventListener("change", updateFuelCapacityDisplay);
+  $("fuelAvailable")?.addEventListener("input", updateFuelCapacityDisplay);
+
+  $("saveCapacityBtn")?.addEventListener("click", async () => {
+    const store = getSelectedFuelStore();
+    if (!store) return;
+    const internal_tank_l = Number($("capInternalInput").value || 0);
+    const external_tank_l = Number($("capExternalInput").value || 0);
+    const { error } = await sb.from("stores").update({ internal_tank_l, external_tank_l }).eq("id", store.id);
+    if (error) return showToast("Error guardando capacidad: " + error.message);
+    store.internal_tank_l = internal_tank_l;
+    store.external_tank_l = external_tank_l;
+    updateFuelCapacityDisplay();
+    showToast("Capacidad actualizada.");
+  });
+
+  $("fuelForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const store = getSelectedFuelStore();
+    if (!store) return;
+    const available_liters = Number($("fuelAvailable").value || 0);
+    const { error } = await sb.from("fuel_reports").insert({
+      store_id: store.id,
+      available_liters,
+      reported_by: state.profile.id,
+      report_date: todayISO(),
+    });
+    if (error) return showToast("Error guardando reporte: " + error.message);
+    showToast("Reporte semanal de gasoil guardado.");
+    $("fuelAvailable").value = "";
+    updateFuelCapacityDisplay();
+    loadFuelLogs();
+  });
+
+  $("createUserForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = {
+      action: "create",
+      username: $("newUsername").value.trim(),
+      full_name: $("newFullName").value.trim(),
+      password: $("newPassword").value,
+      role: $("newRole").value,
+      region_id: $("newRegion").value ? Number($("newRegion").value) : null,
+      store_id: $("newStore").value ? Number($("newStore").value) : null,
+    };
+
+    const { data, error } = await sb.functions.invoke("manage-users", { body: payload });
+    if (error || data?.error) {
+      return showToast("Error: " + (data?.error || error?.message));
+    }
+    showToast(`Usuario ${payload.username} creado.`);
+    $("createUserForm").reset();
+    loadUsers();
+  });
+
+  if ($("dashboardDate")) $("dashboardDate").value = todayISO();
+  if ($("scheduleViewDate")) $("scheduleViewDate").value = todayISO();
+  if ($("shiftDate")) $("shiftDate").value = todayISO();
+}
+
+/* === MÓDULO DINÁMICO: 6 FORMATOS OPERATIVOS (SUPABASE) === */
+(() => {
+  const TARGET_CODES = ["CLI-CNT", "HUR-REG", "CON-REG", "ARQ-PMV", "VAL-CTL", "EGR-CTL"];
+  let templatesCache = [];
+  let activeCode = "CLI-CNT";
+  let storesCache = [];
+
+  function setStatusNotice(msg, isError = false) {
+    const metaEl = document.getElementById("activeTemplateMeta");
+    let notice = document.getElementById("dynStatusNotice");
+    if (!notice && metaEl && metaEl.parentElement) {
+      notice = document.createElement("div");
+      notice.id = "dynStatusNotice";
+      notice.style.cssText = "margin-top:6px;padding:8px 10px;border-radius:8px;font-size:12px;";
+      metaEl.parentElement.appendChild(notice);
+    }
+    if (notice) {
+      notice.style.background = isError ? "#fdecec" : "#eef6f7";
+      notice.style.color = isError ? "#991b1b" : "#103b46";
+      notice.textContent = msg;
+    }
+  }
+
+  function parseSchema(schemaJson) {
+    if (Array.isArray(schemaJson)) return schemaJson;
+    if (typeof schemaJson === "string") {
+      try {
+        const parsed = JSON.parse(schemaJson);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
+
+  function renderFields(tpl) {
+    const container = document.getElementById("dynamicFormFields");
+    const titleEl = document.getElementById("activeTemplateTitle");
+    const metaEl = document.getElementById("activeTemplateMeta");
+    if (!container || !tpl) return;
+
+    if (titleEl) titleEl.textContent = tpl.name || tpl.code;
+    if (metaEl) metaEl.textContent = `Código: ${tpl.code} · Categoría: ${tpl.category || "Operativo"}`;
+
+    const fields = parseSchema(tpl.schema_json);
+    if (!fields.length) {
+      container.innerHTML = '<p style="font-size:13px;color:#556b72;">Este formato no tiene campos configurados.</p>';
+      return;
+    }
+
+    container.innerHTML = fields
+      .map((f) => {
+        const req = f.required ? "required" : "";
+        const defVal = f.default !== undefined && f.default !== null ? `value="${f.default}"` : "";
+        const step = f.type === "number" ? 'step="any"' : "";
+        const inputType = f.type === "time" ? "time" : f.type === "number" ? "number" : "text";
+        const optNote = tpl.code === "CLI-CNT" && f.type === "number" ? " (opcional · 0 si no aplica)" : "";
+
+        if (f.type === "select") {
+          return `
+            <label class="field-label">
+              <span>${(f.label || f.key).toUpperCase()}</span>
+              <select name="${f.key}" ${req}>
+                <option value="Retiro Parcial">Retiro Parcial</option>
+                <option value="Cierre Valija">Cierre Valija</option>
+              </select>
+            </label>`;
+        }
+        return `
+          <label class="field-label">
+            <span>${(f.label || f.key).toUpperCase()}${optNote}</span>
+            <input type="${inputType}" name="${f.key}" ${req} ${defVal} ${step} />
+          </label>`;
+      })
+      .join("");
+  }
+
+  async function loadStoresSelect() {
+    const sel = document.getElementById("dynStoreSelect");
+    if (!sel) return;
+
+    const list = Array.isArray(state.visibleStores) && state.visibleStores.length ? state.visibleStores : state.stores;
+    if (Array.isArray(list) && list.length) {
+      storesCache = list;
+    } else {
+      const { data, error } = await sb.from("stores").select("id,name,region_id").order("name");
+      if (error) {
+        setStatusNotice("Error en stores: " + error.message, true);
+        return;
+      }
+      storesCache = data || [];
+    }
+
+    sel.innerHTML =
+      '<option value="">Selecciona una tienda...</option>' +
+      storesCache
+        .map((s) => `<option value="${s.id}" data-region="${s.region_id ?? ""}">${s.name}</option>`)
+        .join("");
+  }
+
+  async function loadTemplatesAndKpis() {
+    const { data: tpls, error: tErr } = await sb
+      .from("form_templates")
+      .select("id,code,name,category,schema_json,active")
+      .in("code", TARGET_CODES)
+      .eq("active", true);
+
+    if (tErr) {
+      setStatusNotice("Error en form_templates: " + tErr.message, true);
+    } else if (Array.isArray(tpls) && tpls.length) {
+      templatesCache = TARGET_CODES.map((c) => tpls.find((t) => t.code === c)).filter(Boolean);
+      const current = templatesCache.find((t) => t.code === activeCode) || templatesCache[0];
+      activeCode = current.code;
+      renderFields(current);
+      setStatusNotice(`Conectado · ${templatesCache.length} formatos cargados.`);
+    } else {
+      setStatusNotice("No se encontraron plantillas activas en form_templates.", true);
+    }
+
+    const tbody = document.getElementById("formKpisTable");
+    const { data: kpis, error: kErr } = await sb
+      .from("v_form_kpis")
+      .select("code,name,total_registros,tiendas_reportadas,promedio_score")
+      .order("code");
+
+    if (tbody) {
+      if (kErr) {
+        tbody.innerHTML = `<tr><td colspan="5">Error KPIs: ${kErr.message}</td></tr>`;
+      } else if (!kpis?.length) {
+        tbody.innerHTML = '<tr><td colspan="5">Sin datos de KPIs aún.</td></tr>';
+      } else {
+        tbody.innerHTML = kpis
+          .map(
+            (r) => `
+          <tr>
+            <td><strong>${r.code}</strong></td>
+            <td>${r.name}</td>
+            <td>${r.total_registros ?? 0}</td>
+            <td>${r.tiendas_reportadas ?? 0}</td>
+            <td>${r.promedio_score ?? "—"}</td>
+          </tr>`
+          )
+          .join("");
+      }
+    }
+  }
+
+  function bindDynamicEvents() {
+    document.querySelectorAll("#formatSelectorPills .format-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeCode = btn.dataset.code;
+        const tpl = templatesCache.find((t) => t.code === activeCode);
+        if (tpl) renderFields(tpl);
+      });
+    });
+
+    document.querySelectorAll(".nav-link[data-template]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const code = btn.dataset.template;
+        const pill = document.querySelector(`#formatSelectorPills .format-pill[data-code="${code}"]`);
+        if (pill) pill.click();
+      });
+    });
+
+    const refreshBtn = document.getElementById("refreshTemplatesBtn");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", async () => {
+        await loadStoresSelect();
+        await loadTemplatesAndKpis();
+        showToast("Formatos y KPIs actualizados.");
+      });
+    }
+
+    const form = document.getElementById("dynamicFormSubmission");
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const tpl = templatesCache.find((t) => t.code === activeCode);
+        const storeSel = document.getElementById("dynStoreSelect");
+        if (!tpl || !storeSel?.value) {
+          setStatusNotice("Selecciona una tienda antes de guardar.", true);
+          return;
+        }
+
+        const storeId = Number(storeSel.value);
+        const regionRaw = storeSel.selectedOptions[0]?.dataset.region;
+        const regionId = regionRaw !== "" && regionRaw !== undefined ? Number(regionRaw) : null;
+        const fields = parseSchema(tpl.schema_json);
+        const fd = new FormData(form);
+        const answers = {};
+
+        fields.forEach((f) => {
+          const raw = fd.get(f.key);
+          answers[f.key] = f.type === "number" ? (raw === "" || raw === null ? 0 : Number(raw)) : raw ?? "";
+        });
+
+        const userId = state.profile?.id || null;
+        const { error } = await sb.from("form_submissions").insert({
+          template_id: tpl.id,
+          region_id: regionId,
+          store_id: storeId,
+          submitted_by: userId,
+          status: "submitted",
+          answers_json: answers,
+        });
+
+        if (error) {
+          setStatusNotice("Error al guardar: " + error.message, true);
+          return;
+        }
+
+        form.reset();
+        renderFields(tpl);
+        await loadTemplatesAndKpis();
+        showToast("Registro guardado en Supabase.");
+      });
+    }
+  }
+
+  window.initDynamicFormatsModule = async () => {
+    await loadStoresSelect();
+    await loadTemplatesAndKpis();
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    bindDynamicEvents();
+  });
+})();
+
+/* === MÓDULO CONTROL DE VALIJAS (2 PASOS: RETIRO + ENTREGA) === */
+(() => {
+  let valijasCache = [];
+  let valTemplateId = null;
+
+  const fmt = (usd, bs) => `$${Number(usd || 0).toFixed(2)} / Bs ${Number(bs || 0).toFixed(2)}`;
+
+  async function ensureValTemplate() {
+    if (valTemplateId) return valTemplateId;
+    const { data } = await sb.from("form_templates").select("id").eq("code", "VAL-CTL").maybeSingle();
+    valTemplateId = data?.id || null;
+    return valTemplateId;
+  }
+
+  function fillValStores() {
+    const sel = document.getElementById("valStore");
+    if (!sel) return;
+    const list = state.visibleStores?.length ? state.visibleStores : state.stores || [];
+    sel.innerHTML = list.map((s) => `<option value="${s.id}" data-region="${s.region_id ?? ""}">${s.name}</option>`).join("");
+  }
+
+  function updateDiffPreview() {
+    const id = document.getElementById("valPendingSelect")?.value;
+    const row = valijasCache.find((v) => String(v.id) === String(id));
+    const preview = document.getElementById("valDiffPreview");
+    if (!preview || !row) {
+      if (preview) preview.textContent = "";
+      return;
+    }
+    const a = row.answers_json || {};
+    const dUsd = Number(document.getElementById("valEntregaUsd").value || 0) - Number(a.retiro_usd || 0);
+    const dBs = Number(document.getElementById("valEntregaBs").value || 0) - Number(a.retiro_bs || 0);
+    const ok = Math.abs(dUsd) < 0.01 && Math.abs(dBs) < 0.01;
+    preview.style.color = ok ? "#0e6b4f" : "#b42318";
+    preview.textContent = ok
+      ? "CUADRADA: Diferencia $0.00 / Bs 0.00"
+      : `DESCUADRE: Diferencia $${dUsd.toFixed(2)} / Bs ${dBs.toFixed(2)}`;
+  }
+
+  async function loadValijas() {
+    const tplId = await ensureValTemplate();
+    const tbody = document.getElementById("valijasHistoryTable");
+    const pendingSel = document.getElementById("valPendingSelect");
+    if (!tplId) {
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5">No se encontró la plantilla VAL-CTL.</td></tr>';
+      return;
+    }
+
+    const { data, error } = await sb
+      .from("form_submissions")
+      .select("id, store_id, status, answers_json, created_at")
+      .eq("template_id", tplId)
+      .order("created_at", { ascending: false })
+      .limit(30);
+
+    if (error) return showToast("Error cargando valijas: " + error.message);
+    valijasCache = data || [];
+
+    const storeName = (id) => (state.stores || []).find((s) => s.id === id)?.name || `Tienda ${id}`;
+    const pendientes = valijasCache.filter((v) => v.status === "en_transito");
+
+    if (pendingSel) {
+      pendingSel.innerHTML = pendientes.length
+        ? '<option value="">Selecciona una valija...</option>' +
+          pendientes
+            .map((v) => {
+              const a = v.answers_json || {};
+              return `<option value="${v.id}">${a.precinto || "Sin precinto"} · ${storeName(v.store_id)} (${fmt(a.retiro_usd, a.retiro_bs)})</option>`;
+            })
+            .join("")
+        : '<option value="">No hay valijas en tránsito</option>';
+    }
+
+    if (tbody) {
+      tbody.innerHTML = valijasCache.length
+        ? valijasCache
+            .map((v) => {
+              const a = v.answers_json || {};
+              const ent = a.entrega_usd !== undefined ? fmt(a.entrega_usd, a.entrega_bs) : "—";
+              const badge = v.status === "cuadrada" ? "Cuadrada" : v.status === "descuadre" ? "Descuadre" : "En tránsito";
+              const cls = v.status === "cuadrada" ? "success" : "";
+              return `<tr>
+              <td><strong>${a.precinto || "—"}</strong></td>
+              <td>${storeName(v.store_id)}</td>
+              <td>${fmt(a.retiro_usd, a.retiro_bs)}</td>
+              <td>${ent}</td>
+              <td><span class="status-tag ${cls}">${badge}</span></td>
+            </tr>`;
+            })
+            .join("")
+        : '<tr><td colspan="5">Sin valijas registradas aún.</td></tr>';
+    }
+  }
+
+  function bindValijas() {
+    document.querySelectorAll("#valijaTabs [data-valija-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#valijaTabs [data-valija-tab]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const isRetiro = btn.dataset.valijaTab === "retiro";
+        document.getElementById("valijaTabRetiro").style.display = isRetiro ? "" : "none";
+        document.getElementById("valijaTabEntrega").style.display = isRetiro ? "none" : "";
+      });
+    });
+
+    document.getElementById("refreshValijasBtn")?.addEventListener("click", () => {
+      fillValStores();
+      loadValijas();
+    });
+
+    document.getElementById("valPendingSelect")?.addEventListener("change", (e) => {
+      const row = valijasCache.find((v) => String(v.id) === String(e.target.value));
+      const box = document.getElementById("valSelectedSummary");
+      if (!row) {
+        if (box) box.textContent = "Selecciona una valija pendiente para ver el monto retirado.";
+        return updateDiffPreview();
+      }
+      const a = row.answers_json || {};
+      if (box) box.textContent = `Retirado: ${fmt(a.retiro_usd, a.retiro_bs)} · Retiró: ${a.retira_por || "—"}`;
+      document.getElementById("valEntregaUsd").value = a.retiro_usd ?? 0;
+      document.getElementById("valEntregaBs").value = a.retiro_bs ?? 0;
+      updateDiffPreview();
+    });
+
+    document.getElementById("valEntregaUsd")?.addEventListener("input", updateDiffPreview);
+    document.getElementById("valEntregaBs")?.addEventListener("input", updateDiffPreview);
+
+    document.getElementById("valijaRetiroForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const tplId = await ensureValTemplate();
+      const sel = document.getElementById("valStore");
+      const store_id = Number(sel.value);
+      const region_id = Number(sel.selectedOptions[0]?.dataset.region) || null;
+      const answers_json = {
+        precinto: document.getElementById("valPrecinto").value.trim(),
+        retiro_usd: Number(document.getElementById("valRetiroUsd").value || 0),
+        retiro_bs: Number(document.getElementById("valRetiroBs").value || 0),
+        entrega_por: document.getElementById("valEntregaPor").value.trim(),
+        retira_por: document.getElementById("valRetiraPor").value.trim(),
+        retiro_obs: document.getElementById("valRetiroObs").value.trim(),
+        retiro_at: new Date().toISOString(),
+      };
+      const { error } = await sb.from("form_submissions").insert({
+        template_id: tplId,
+        region_id,
+        store_id,
+        submitted_by: state.profile?.id || null,
+        status: "en_transito",
+        answers_json,
+      });
+      if (error) return showToast("Error: " + error.message);
+      e.target.reset();
+      showToast("Retiro registrado (En tránsito).");
+      loadValijas();
+    });
+
+    document.getElementById("valijaEntregaForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("valPendingSelect").value;
+      const row = valijasCache.find((v) => String(v.id) === String(id));
+      if (!row) return showToast("Selecciona una valija en tránsito.");
+
+      const a = { ...(row.answers_json || {}) };
+      const entUsd = Number(document.getElementById("valEntregaUsd").value || 0);
+      const entBs = Number(document.getElementById("valEntregaBs").value || 0);
+      const diffUsd = Number((entUsd - Number(a.retiro_usd || 0)).toFixed(2));
+      const diffBs = Number((entBs - Number(a.retiro_bs || 0)).toFixed(2));
+      const ok = Math.abs(diffUsd) < 0.01 && Math.abs(diffBs) < 0.01;
+
+      const updated = {
+        ...a,
+        entrega_usd: entUsd,
+        entrega_bs: entBs,
+        diff_usd: diffUsd,
+        diff_bs: diffBs,
+        recibe_por: document.getElementById("valRecibePor").value.trim(),
+        entrega_obs: document.getElementById("valEntregaObs").value.trim(),
+        entrega_at: new Date().toISOString(),
+      };
+
+      const { error } = await sb
+        .from("form_submissions")
+        .update({ status: ok ? "cuadrada" : "descuadre", answers_json: updated })
+        .eq("id", row.id);
+
+      if (error) return showToast("Error al confirmar entrega: " + error.message);
+      e.target.reset();
+      document.getElementById("valDiffPreview").textContent = "";
+      showToast(ok ? "Valija cuadrada correctamente." : "Valija guardada con DESCUADRE.");
+      loadValijas();
+    });
+
+    document.querySelector('.nav-link[data-page="valijas"]')?.addEventListener("click", () => {
+      fillValStores();
+      loadValijas();
+    });
+  }
+
+  window.refreshValijasModule = async () => {
+    fillValStores();
+    await loadValijas();
+  };
+
+  document.addEventListener("DOMContentLoaded", bindValijas);
+})();
+
+document.addEventListener("DOMContentLoaded", async () => {
+  bindEvents();
+  const { data } = await sb.auth.getSession();
+  bootstrapSession(data.session);
+});
