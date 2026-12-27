@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=31" />
+    <link rel="stylesheet" href="./styles.css?v=32" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -682,9 +682,22 @@
             <article class="panel history-clear-panel" id="clearOperationalDataPanel" style="display:none">
               <div>
                 <h2>Limpiar registros operativos</h2>
-                <p>Elimina afluencia, hurtos, consumos, control final, gasoil y alertas. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
+                <p>Retira afluencia, hurtos, consumos, control final, gasoil y alertas de los módulos activos y guarda una copia restaurable. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
               </div>
-              <button class="button button-danger" id="clearOperationalDataBtn" type="button">Borrar todos los registros</button>
+              <button class="button button-danger" id="clearOperationalDataBtn" type="button">Archivar y limpiar registros</button>
+            </article>
+            <article class="panel history-archive-panel" id="operationalArchivesPanel" style="display:none">
+              <div class="panel-heading">
+                <div><h2>Copias archivadas</h2><p>Solo los administradores pueden consultar y restaurar estas copias.</p></div>
+                <button class="button button-soft" id="refreshOperationalArchivesBtn" type="button">Actualizar copias</button>
+              </div>
+              <p class="history-notice" id="operationalArchivesStatus">Cargando copias archivadas...</p>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Fecha del archivo</th><th>Creado por</th><th>Registros</th><th>Formularios</th><th>Gasoil</th><th>Alertas</th><th>Estado</th><th>Acción</th></tr></thead>
+                  <tbody id="operationalArchivesTable"><tr><td colspan="8">No hay copias archivadas.</td></tr></tbody>
+                </table>
+              </div>
             </article>
           </section>
         </main>
@@ -695,6 +708,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=34"></script>
+    <script charset="utf-8" src="./app.js?v=36"></script>
   </body>
 </html>
