@@ -615,6 +615,84 @@ function bindEvents() {
         .join("");
   }
 
+  async function loadClientCountsByStore() {
+    const tbody = document.getElementById("cliStoreSummaryTable");
+    const meta = document.getElementById("cliSummaryMeta");
+    if (!tbody) return;
+
+    const cliTpl = templatesCache.find((t) => t.code === "CLI-CNT");
+    if (!cliTpl) {
+      tbody.innerHTML = '<tr><td colspan="7">Plantilla CLI-CNT no disponible.</td></tr>';
+      return;
+    }
+
+    const { data, error } = await sb
+      .from("form_submissions")
+      .select("store_id, answers_json, created_at")
+      .eq("template_id", cliTpl.id)
+      .order("created_at", { ascending: false })
+      .limit(200);
+
+    if (error) {
+      tbody.innerHTML = `<tr><td colspan="7">Error: ${error.message}</td></tr>`;
+      return;
+    }
+
+    const storeMap = new Map((storesCache || []).map((s) => [Number(s.id), s.name]));
+    const latestByStore = new Map();
+    (data || []).forEach((row) => {
+      const sid = Number(row.store_id);
+      if (!latestByStore.has(sid)) latestByStore.set(sid, row.answers_json || {});
+    });
+
+    const getCortes = (a) => {
+      const vals = Object.entries(a || {})
+        .filter(([k, v]) => {
+          const kl = k.toLowerCase();
+          return (
+            typeof v === "number" ||
+            (!Number.isNaN(Number(v)) && v !== "" && !kl.includes("obs") && !kl.includes("operador"))
+          );
+        })
+        .map(([, v]) => Number(v || 0));
+
+      const c12 = vals[0] ?? 0;
+      const c15 = vals[1] ?? 0;
+      const c18 = vals[2] ?? 0;
+      const c22 = vals[3] ?? 0;
+      const c00 = vals[4] ?? 0;
+      const total = c12 + c15 + c18 + c22 + c00;
+      return { c12, c15, c18, c22, c00, total };
+    };
+
+    const rows = Array.from(latestByStore.entries()).map(([sid, ans]) => ({
+      name: storeMap.get(sid) || `Tienda ${sid}`,
+      ...getCortes(ans),
+    }));
+
+    if (meta) meta.textContent = `${rows.length} tiendas con conteo reportado`;
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7">Sin conteos de clientes registrados aún.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows
+      .map(
+        (r) => `
+        <tr>
+          <td><strong>${r.name}</strong></td>
+          <td>${formatNum(r.c12)}</td>
+          <td>${formatNum(r.c15)}</td>
+          <td>${formatNum(r.c18)}</td>
+          <td>${formatNum(r.c22)}</td>
+          <td>${formatNum(r.c00)}</td>
+          <td><strong>${formatNum(r.total)}</strong></td>
+        </tr>`
+      )
+      .join("");
+  }
+
   async function loadTemplatesAndKpis() {
     const { data: tpls, error: tErr } = await sb
       .from("form_templates")
@@ -630,35 +708,9 @@ function bindEvents() {
       activeCode = current.code;
       renderFields(current);
       setStatusNotice(`Conectado · ${templatesCache.length} formatos cargados.`);
+      await loadClientCountsByStore();
     } else {
       setStatusNotice("No se encontraron plantillas activas en form_templates.", true);
-    }
-
-    const tbody = document.getElementById("formKpisTable");
-    const { data: kpis, error: kErr } = await sb
-      .from("v_form_kpis")
-      .select("code,name,total_registros,tiendas_reportadas,promedio_score")
-      .order("code");
-
-    if (tbody) {
-      if (kErr) {
-        tbody.innerHTML = `<tr><td colspan="5">Error KPIs: ${kErr.message}</td></tr>`;
-      } else if (!kpis?.length) {
-        tbody.innerHTML = '<tr><td colspan="5">Sin datos de KPIs aún.</td></tr>';
-      } else {
-        tbody.innerHTML = kpis
-          .map(
-            (r) => `
-          <tr>
-            <td><strong>${r.code}</strong></td>
-            <td>${r.name}</td>
-            <td>${r.total_registros ?? 0}</td>
-            <td>${r.tiendas_reportadas ?? 0}</td>
-            <td>${r.promedio_score ?? "—"}</td>
-          </tr>`
-          )
-          .join("");
-      }
     }
   }
 
@@ -692,7 +744,7 @@ function bindEvents() {
       refreshBtn.addEventListener("click", async () => {
         await loadStoresSelect();
         await loadTemplatesAndKpis();
-        showToast("Formatos y KPIs actualizados.");
+        showToast("Formatos y conteo actualizados.");
       });
     }
 
