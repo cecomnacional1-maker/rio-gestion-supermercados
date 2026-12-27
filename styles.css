@@ -246,6 +246,11 @@ td strong { color: var(--ink); font-weight: 700; }
 }
 .formats-grid .panel { min-width: 0; }
 .formats-grid .table-scroll table { width: 100%; table-layout: auto; }
-#dynamicFormFields .field-label { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+#dynamicFormFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+#dynamicFormFields .field-label { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-bottom: 10px; }
+#dynamicFormFields .dynamic-field-wide { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  #dynamicFormFields { grid-template-columns: minmax(0, 1fr); }
+}
 .admin-management-form { display: grid; gap: 11px; margin-top: 16px; }
 .admin-management-form .field-label { min-width: 0; }
