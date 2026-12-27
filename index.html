@@ -57,4 +57,341 @@
     <div class="app-shell">
       <header class="topbar">
         <button class="icon-button menu-toggle" id="menuToggle" aria-label="Mostrar u ocultar el menú" aria-expanded="true">
-          <span></span><span></span>
+          <span></span><span></span><span></span>
+        </button>
+        <a class="brand" href="#" aria-label="Río Gestión, inicio">
+          <img src="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" alt="Supermercado Río" class="logo-rio-img" />
+          <span><strong>RÍO <b>GESTIÓN</b></strong><small>SEGURIDAD · OPERACIONES</small></span>
+        </a>
+        <div class="topbar-right">
+          <span class="demo-pill" id="envPill"><i></i> CONECTADO</span>
+          <div class="user-chip" id="userChip">
+            <span class="avatar" id="userAvatar">R</span>
+            <span><strong id="userName">Cargando...</strong><small id="userScope">Verificando rol</small></span>
+          </div>
+          <button class="button button-soft" id="logoutBtn" type="button">Salir</button>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <div class="scrim" id="scrim"></div>
+        <aside class="sidebar" id="sidebar" aria-label="Menú principal">
+          <div class="sidebar-heading">MENÚ PRINCIPAL</div>
+          <nav>
+            <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span> Resumen</button>
+            <button class="nav-link" data-page="registros" data-template="CLI-CNT"><span class="nav-icon">＋</span> Formatos y registros</button>
+            <button class="nav-link" data-page="afluencia"><span class="nav-icon">↗</span> Afluencia de clientes</button>
+            <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
+            <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Reporte de pernocta</button>
+
+            <div class="sidebar-group-label">Formatos activos (6)</div>
+            <button class="nav-link" data-page="registros" data-template="HUR-REG"><span class="nav-icon">!</span> Control de hurtos</button>
+            <button class="nav-link" data-page="registros" data-template="CON-REG"><span class="nav-icon">◫</span> Consumos</button>
+            <button class="nav-link" data-page="registros" data-template="ARQ-PMV"><span class="nav-icon">⇄</span> Arqueos y Pago Móvil</button>
+            <button class="nav-link" data-page="valijas"><span class="nav-icon">▣</span> Control de valijas</button>
+            <button class="nav-link" data-page="registros" data-template="EGR-CTL"><span class="nav-icon">↗</span> Control final / egreso</button>
+
+            <div class="sidebar-group-label">Gestión y control</div>
+            <button class="nav-link" data-page="historial"><span class="nav-icon">▤</span> Historial y exportaciones</button>
+            <button class="nav-link" data-page="horarios"><span class="nav-icon">◷</span> Horarios y asistencia</button>
+            <button class="nav-link" data-page="usuarios"><span class="nav-icon">♙</span> Usuarios y permisos</button>
+          </nav>
+          <div class="sidebar-bottom" id="sidebarStatus"><span class="online-dot"></span> Supabase · 24 tiendas</div>
+        </aside>
+
+        <main class="main-content">
+          <div class="alarm-banner" id="alarmBanner">
+            <div>
+              <strong id="alarmTitle">Recordatorio de control semanal (Lunes)</strong>
+              <div id="alarmMessage">Hay pendientes por reportar en las tiendas.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="button button-soft" id="alarmSoundBtn" type="button">Activar / probar sonido</button>
+              <button class="button button-primary" id="alarmTriggerBtn" type="button" style="display:none">Disparar alarma ahora</button>
+              <button class="button button-soft" id="alarmDismissBtn" type="button">Silenciar</button>
+            </div>
+          </div>
+
+          <section class="page active" id="page-dashboard">
+            <div class="page-heading">
+              <div><p class="eyebrow" id="dashEyebrow">VISTA NACIONAL · 24 TIENDAS</p><h1>Resumen de gestión</h1><p class="subtitle">Seguimiento general y actividad reciente de las tiendas.</p></div>
+              <label class="select-wrap compact-select"><span class="sr-only">Período del resumen</span><select id="dashboardPeriod"><option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option></select></label>
+            </div>
+            <div class="filter-strip">
+              <label><span>REGIÓN</span><select id="dashboardRegion"></select></label>
+              <label><span>TIENDA</span><select id="dashboardStore"></select></label>
+              <label><span>FECHA</span><input id="dashboardDate" type="date" /></label>
+              <button class="button button-primary" id="dashboardApply">Aplicar filtros</button>
+            </div>
+            <div class="metric-grid">
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">♧</span><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="dashTotal" class="metric-value">—</strong><small id="dashScope">En tiendas seleccionadas</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="dashCoverage" class="metric-value">—</strong><small id="dashPending">Tiendas con conteo reportado</small></article>
+              <article class="metric-card recovery-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MONTO RECUPERADO</span></div><strong id="dashRecovered" class="metric-value">—</strong><small id="dashRecoveryPeriod">Recuperaciones en el período</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-icon coral">◉</span><span class="metric-label">CASOS DE HURTO</span></div><strong id="dashTheftCases" class="metric-value">—</strong><small id="dashTheftPeriod">Casos detectados en el período</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon amber">★</span><span class="metric-label">MÁS HURTOS DETECTADOS</span></div><strong id="dashTopTheftStore" class="metric-value">—</strong><small id="dashTopTheftCount">Tienda con más casos en el período</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MAYOR MONTO RECUPERADO</span></div><strong id="dashTopRecoveryStore" class="metric-value">—</strong><small id="dashTopRecoveryAmount">Tienda con más recuperaciones en el período</small></article>
+            </div>
+            <div class="content-grid">
+              <article class="panel chart-panel">
+                <div class="panel-heading"><div><h2>Afluencia diaria</h2><p id="dashChartCaption">Total de clientes en todas las tiendas</p></div><button class="text-button" data-go="afluencia">Ver detalle <span>→</span></button></div>
+                <div class="chart-area"><div class="y-labels"><span>6k</span><span>4k</span><span>2k</span><span>0</span></div><div class="chart-wrap"><svg id="dashboardChart" viewBox="0 0 640 205"></svg><div class="x-labels" id="dashboardChartLabels"></div></div></div>
+              </article>
+              <article class="panel status-panel">
+                <div class="panel-heading"><div><h2>Tiendas al día</h2><p id="statusDateCaption">Último reporte diario</p></div></div>
+                <div class="status-numbers"><div><i class="status-dot green"></i><span>Completo</span><strong id="statusComplete">—</strong></div><div><i class="status-dot yellow"></i><span>Parcial / pendiente</span><strong id="statusPending">—</strong></div></div>
+                <div id="statusRegionList" class="region-list"></div>
+                <button class="button button-soft full-width" data-go="afluencia">Ver afluencia por tienda</button>
+              </article>
+            </div>
+            <article class="panel table-panel">
+              <div class="panel-heading"><div><h2>Conteo de hoy por tienda</h2><p id="dailyTableCaption">Total del día seleccionado</p></div><button class="text-button" data-go="afluencia">Abrir afluencia →</button></div>
+              <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Región</th><th>12:00</th><th>15:00</th><th>18:00</th><th>22:00</th><th>Total del día</th><th>Estado</th></tr></thead><tbody id="dashboardTable"></tbody></table></div>
+            </article>
+          </section>
+
+          <section class="page" id="page-registros">
+            <div class="page-heading">
+              <div><p class="eyebrow">FORMULARIOS DINÁMICOS · SUPABASE</p><h1>Formatos y registros</h1><p class="subtitle">Llena los 6 formatos operativos activos (cortes de 12:00 PM opcionales en conteo de clientes; sin muelle).</p></div>
+              <button class="button button-soft" id="refreshTemplatesBtn" type="button">Actualizar plantillas</button>
+            </div>
+            <div class="format-pills" id="formatSelectorPills">
+              <button class="format-pill active" data-code="CLI-CNT" type="button">Conteo clientes</button>
+              <button class="format-pill" data-code="HUR-REG" type="button">Hurtos</button>
+              <button class="format-pill" data-code="CON-REG" type="button">Consumos</button>
+              <button class="format-pill" data-code="ARQ-PMV" type="button">Arqueos y Pago Móvil</button>
+              <button class="format-pill" data-code="VAL-CTL" type="button">Valijas</button>
+              <button class="format-pill" data-code="EGR-CTL" type="button">Control final / egreso</button>
+            </div>
+            <div class="formats-grid">
+              <article class="panel">
+                <div class="panel-heading"><div><h2 id="activeTemplateTitle">Conteo de Clientes (Afluencia)</h2><p id="activeTemplateMeta">Código: CLI-CNT · Categoría: Operaciones</p></div></div>
+                <form id="dynamicFormSubmission">
+                  <label class="field-label">TIENDA<select id="dynStoreSelect" required></select></label>
+                  <div id="dynamicFormFields"></div>
+                  <button class="button button-primary full-width" type="submit" id="saveSubmissionBtn">Guardar registro</button>
+                </form>
+              </article>
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Indicadores por formato (v_form_kpis)</h2><p>Acumulado en Supabase</p></div></div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>Código</th><th>Formato</th><th>Registros</th><th>Tiendas</th><th>Score</th></tr></thead>
+                    <tbody id="formKpisTable"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" id="page-valijas">
+            <div class="page-heading">
+              <div>
+                <p class="eyebrow">CONTROL DE EFECTIVO · CUADRE DE VALIJAS</p>
+                <h1>Control de valijas</h1>
+                <p class="subtitle">Registra el retiro y confirma la entrega para verificar que las cantidades coincidan al céntimo.</p>
+              </div>
+              <button class="button button-soft" id="refreshValijasBtn" type="button">Actualizar</button>
+            </div>
+            <div class="format-pills" id="valijaTabs">
+              <button class="format-pill active" data-valija-tab="retiro" type="button">1. Retiro de valija (Salida)</button>
+              <button class="format-pill" data-valija-tab="entrega" type="button">2. Entrega / cuadre (Recepción)</button>
+            </div>
+            <div class="formats-grid">
+              <article class="panel" id="valijaTabRetiro">
+                <div class="panel-heading"><div><h2>Registrar retiro</h2><p>La valija quedará marcada como EN TRÁNSITO.</p></div></div>
+                <form id="valijaRetiroForm">
+                  <label class="field-label">TIENDA<select id="valStore" required></select></label>
+                  <label class="field-label">N° DE VALIJA / PRECINTO<input id="valPrecinto" type="text" placeholder="Ej. V-2026-0014" required /></label>
+                  <div class="schedule-time-fields">
+                    <label class="field-label">MONTO RETIRADO ($)<input id="valRetiroUsd" type="number" min="0" step="0.01" value="0" required /></label>
+                    <label class="field-label">MONTO RETIRADO (Bs)<input id="valRetiroBs" type="number" min="0" step="0.01" value="0" required /></label>
+                  </div>
+                  <div class="schedule-time-fields">
+                    <label class="field-label">SUPERVISOR QUE ENTREGA<input id="valEntregaPor" type="text" required /></label>
+                    <label class="field-label">SEGURIDAD QUE RETIRA<input id="valRetiraPor" type="text" required /></label>
+                  </div>
+                  <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="valRetiroObs" type="text" /></label>
+                  <button class="button button-primary full-width" type="submit">Registrar retiro (En tránsito)</button>
+                </form>
+              </article>
+
+              <article class="panel" id="valijaTabEntrega" style="display:none">
+                <div class="panel-heading"><div><h2>Confirmar entrega y cuadre</h2><p>Selecciona una valija pendiente para comparar el monto.</p></div></div>
+                <form id="valijaEntregaForm">
+                  <label class="field-label">VALIJA EN TRÁNSITO<select id="valPendingSelect" required></select></label>
+                  <div id="valSelectedSummary" style="margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:#eef6f7;color:#103b46;font-size:13px;">
+                    Selecciona una valija pendiente para ver el monto retirado.
+                  </div>
+                  <div class="schedule-time-fields">
+                    <label class="field-label">MONTO ENTREGADO ($)<input id="valEntregaUsd" type="number" min="0" step="0.01" value="0" required /></label>
+                    <label class="field-label">MONTO ENTREGADO (Bs)<input id="valEntregaBs" type="number" min="0" step="0.01" value="0" required /></label>
+                  </div>
+                  <label class="field-label">RECIBIDO POR (CAJA ADMIN.)<input id="valRecibePor" type="text" required /></label>
+                  <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="valEntregaObs" type="text" /></label>
+                  <div id="valDiffPreview" style="margin:8px 0 12px;font-size:13px;font-weight:700;"></div>
+                  <button class="button button-primary full-width" type="submit">Confirmar entrega y cuadre</button>
+                </form>
+              </article>
+
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Valijas en tránsito e historial</h2><p>Últimos 30 registros</p></div></div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>Precinto</th><th>Tienda</th><th>Retirado</th><th>Entregado</th><th>Estado</th></tr></thead>
+                    <tbody id="valijasHistoryTable"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" id="page-afluencia">
+            <div class="page-heading">
+              <div><p class="eyebrow">INDICADORES · CONTEO DE CLIENTES</p><h1>Afluencia de clientes</h1><p class="subtitle">Consulta los conteos diarios, por región o tienda.</p></div>
+              <button class="button button-soft" id="exportCsv">↓ Exportar CSV</button>
+            </div>
+            <div class="filter-strip afluencia-filters">
+              <label><span>DESDE</span><input id="dateFrom" type="date" /></label>
+              <label><span>HASTA</span><input id="dateTo" type="date" /></label>
+              <label><span>REGIÓN</span><select id="regionFilter"></select></label>
+              <label><span>TIENDA</span><select id="storeFilter"></select></label>
+              <button class="button button-primary" id="applyFilters">Aplicar</button>
+            </div>
+            <div class="group-tabs"><span>Agrupar por:</span><button class="group-tab selected" data-group="day">Día</button><button class="group-tab" data-group="week">Semana</button><button class="group-tab" data-group="month">Mes</button><small>Los filtros respetan tu alcance de acceso.</small></div>
+            <div class="metric-grid four-metrics">
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="periodTotal" class="metric-value">—</strong><small>En el período seleccionado</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">PROMEDIO DIARIO</span></div><strong id="periodAverage" class="metric-value">—</strong><small>Entre los días con reportes</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="periodCoverage" class="metric-value">—</strong><small id="periodCoverageHint">De las tiendas filtradas</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">MAYOR AFLUENCIA</span></div><strong id="busiestStore" class="metric-value">—</strong><small id="busiestCount">En el período seleccionado</small></article>
+            </div>
+            <div class="content-grid afluencia-content">
+              <article class="panel chart-panel">
+                <div class="panel-heading"><div><h2 id="afluenciaChartTitle">Total de clientes por día</h2><p>Suma de conteos en las tiendas filtradas</p></div><span class="legend"><i></i> Clientes</span></div>
+                <div class="chart-area large-chart"><div class="y-labels" id="afluenciaYAxis"></div><div class="chart-wrap"><svg id="afluenciaChart" viewBox="0 0 640 230"></svg><div class="x-labels" id="afluenciaChartLabels"></div></div></div>
+              </article>
+              <article class="panel table-panel store-table-panel">
+                <div class="panel-heading"><div><h2 id="storeTableTitle">Por tienda</h2><p id="storeTableSubtitle">Elige una tienda para ver sus conteos</p></div></div>
+                <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Clientes</th><th>Estado</th></tr></thead><tbody id="afluenciaTable"></tbody></table></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" id="page-gasoil">
+            <div class="page-heading"><div><p class="eyebrow">TAREA SEMANAL · LUNES</p><h1>Control de gasoil</h1><p class="subtitle">La capacidad la configura el coordinador o supervisor; el operador informa el disponible.</p></div><span class="status-tag success">Seguimiento semanal</span></div>
+            <div class="fuel-layout">
+              <article class="panel fuel-form-panel">
+                <div class="panel-heading"><div><h2>Registrar disponible</h2><p>Reporte semanal de combustible</p></div></div>
+                <form id="fuelForm">
+                  <label class="field-label">TIENDA<select id="fuelStore"></select></label>
+                  <div class="capacity-box">
+                    <div><span>CAPACIDAD INTERNA</span><strong id="internalCapacity">700 L</strong></div>
+                    <div><span>CAPACIDAD EXTERNA</span><strong id="externalCapacity">3.000 L</strong></div>
+                    <div><span>CAPACIDAD TOTAL</span><strong id="totalCapacity">3.700 L</strong></div>
+                  </div>
+                  <div id="fuelCapacityEditor" style="display:none;margin:10px 0;padding:12px;border:1px dashed #9fb3b8;border-radius:10px">
+                    <small style="display:block;margin-bottom:8px;font-weight:600">Configurar capacidad inicial (Coordinador / Supervisor / Admin)</small>
+                    <div class="schedule-time-fields">
+                      <label class="field-label">INTERNA (L)<input type="number" id="capInternalInput" min="0" step="1" /></label>
+                      <label class="field-label">EXTERNA (L)<input type="number" id="capExternalInput" min="0" step="1" /></label>
+                    </div>
+                    <button class="button button-soft full-width" type="button" id="saveCapacityBtn">Guardar capacidad</button>
+                  </div>
+                  <label class="field-label">DISPONIBLE AHORA (LITROS)<input type="number" id="fuelAvailable" min="0" step="1" placeholder="Escribe la lectura del medidor" required /></label>
+                  <div class="fuel-level">
+                    <div class="level-heading"><span>NIVEL CALCULADO</span><strong id="fuelPercent">—</strong></div>
+                    <div class="progress-track"><div id="fuelProgress" class="progress-fill"></div></div>
+                    <p id="fuelStatus">Agrega la lectura del medidor para calcular el nivel.</p>
+                  </div>
+                  <button class="button button-primary full-width" type="submit">Guardar reporte semanal</button>
+                </form>
+              </article>
+              <article class="panel fuel-list-panel">
+                <div class="panel-heading"><div><h2>Seguimiento de tiendas</h2><p>El Marqués no tiene planta y queda fuera de este control.</p></div></div>
+                <div class="fuel-summary"><span>Tiendas con planta</span><strong>23</strong><small id="fuelReportedCount">Sincronizado con Supabase</small></div>
+                <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Disponible</th><th>Nivel</th><th>Estado</th></tr></thead><tbody id="fuelTable"></tbody></table></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" id="page-horarios">
+            <div class="page-heading">
+              <div><p class="eyebrow">PERSONAL · PLANIFICACIÓN DIARIA</p><h1>Horarios y asistencia</h1><p class="subtitle">Consulta o asigna turnos y registra asistencia.</p></div>
+              <span class="status-tag success">Turnos + asistencia</span>
+            </div>
+            <div class="metric-grid schedule-metrics">
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">TURNOS PROGRAMADOS</span></div><strong id="schedulePlanned" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">PRESENTES</span></div><strong id="schedulePresent" class="metric-value">0</strong><small>Registrados</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">AUSENCIAS</span></div><strong id="scheduleAbsent" class="metric-value">0</strong><small>Ausencias</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">INSPECTORES / META</span></div><strong id="scheduleInspectorCoverage" class="metric-value">0 / 0</strong><small id="scheduleInspectorHint">Con meta configurada</small></article>
+            </div>
+            <div class="filter-strip schedule-filters">
+              <label><span>FECHA DE CONSULTA</span><input id="scheduleViewDate" type="date" /></label>
+              <label><span>REGIÓN</span><select id="scheduleRegionFilter"></select></label>
+              <label><span>TIENDA</span><select id="scheduleStoreFilter"></select></label>
+            </div>
+            <div class="schedule-layout">
+              <article class="panel schedule-form-panel" id="scheduleAdminCard">
+                <div class="panel-heading"><div><h2>Registrar turno</h2><p>Asigna una persona a una tienda y horario.</p></div></div>
+                <form id="scheduleForm">
+                  <label class="field-label">FECHA DEL TURNO<input id="shiftDate" type="date" required /></label>
+                  <label class="field-label">TIENDA<select id="shiftStore" required></select></label>
+                  <label class="field-label">CARGO<select id="shiftPosition"><option value="inspector">Inspector</option><option value="operator">Operador</option><option value="supervisor">Supervisor</option></select></label>
+                  <label class="field-label">PERSONAL<select id="shiftOperator" required></select></label>
+                  <div class="schedule-time-fields">
+                    <label class="field-label">INICIO<input id="shiftStart" type="time" required /></label>
+                    <label class="field-label">FIN<input id="shiftEnd" type="time" required /></label>
+                  </div>
+                  <button class="button button-primary full-width" type="submit">Guardar turno</button>
+                </form>
+                <div class="schedule-goal-box" id="goalCard">
+                  <div class="panel-heading"><div><h2>Meta de inspectores</h2><p>Solo administrador.</p></div></div>
+                  <form id="inspectorGoalForm">
+                    <label class="field-label">TIENDA<select id="goalStore" required></select></label>
+                    <div class="schedule-time-fields">
+                      <label class="field-label">INICIO<input id="goalStart" type="time" required /></label>
+                      <label class="field-label">FIN<input id="goalEnd" type="time" required /></label>
+                    </div>
+                    <label class="field-label">INSPECTORES ESPERADOS<input id="goalCount" type="number" min="0" max="99" step="1" value="0" required /></label>
+                    <button class="button button-soft full-width" type="submit">Guardar meta</button>
+                  </form>
+                </div>
+              </article>
+              <article class="panel schedule-list-panel">
+                <div class="panel-heading schedule-list-heading"><div><h2>Turnos y asistencia</h2><p id="scheduleListCaption">Vista según tu rol</p></div></div>
+                <div class="table-scroll"><table class="schedule-table"><thead><tr><th>Tienda</th><th>Cargo</th><th>Persona</th><th>Horario</th><th>Inspectores / meta</th><th>Asistencia</th><th>Actualizado</th></tr></thead><tbody id="scheduleTable"></tbody></table></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page" id="page-usuarios">
+            <div class="page-heading"><div><p class="eyebrow">ACCESO JERÁRQUICO</p><h1>Usuarios y permisos</h1><p class="subtitle">Crea o bloquea cuentas según tu alcance (vía Edge Function manage-users).</p></div></div>
+            <div class="users-grid">
+              <article class="panel" id="createUserCard">
+                <h2>Crear usuario</h2>
+                <form id="createUserForm">
+                  <label class="field-label">USUARIO<input id="newUsername" type="text" required placeholder="ej. sup_marques" /></label>
+                  <label class="field-label">NOMBRE COMPLETO<input id="newFullName" type="text" required /></label>
+                  <label class="field-label">CONTRASEÑA (MÍN. 8)<input id="newPassword" type="password" minlength="8" required /></label>
+                  <label class="field-label">ROL<select id="newRole"></select></label>
+                  <label class="field-label">REGIÓN<select id="newRegion"></select></label>
+                  <label class="field-label">TIENDA<select id="newStore"></select></label>
+                  <button class="button button-primary full-width" type="submit">Crear cuenta</button>
+                </form>
+              </article>
+              <article class="panel">
+                <h2>Usuarios en tu alcance</h2>
+                <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
+              </article>
+            </div>
+          </section>
+
+          <section class="page placeholder-page" id="page-pernocta"><div class="placeholder-icon">⌂</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Reporte de pernocta</h1><p>Pendiente de implementar.</p></section>
+          <section class="page placeholder-page" id="page-historial"><div class="placeholder-icon">▤</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Historial y exportaciones</h1><p>Pendiente de implementar.</p></section>
+        </main>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="./app.js?v=9"></script>
+  </body>
+</html>
