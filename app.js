@@ -30,6 +30,9 @@ const ROLE_LABELS = {
   operator: "Operador",
 };
 
+const DEFAULT_POSITIONS = ["Supervisor PCP", "Operador CECOM", "Inspector PCP"];
+const DEFAULT_SHIFT_NAMES = ["Apertura", "Cierre", "Intermedio"];
+
 const FORMAT_META = {
   "CLI-CNT": {
     eyebrow: "AFUENCIA · CORTES MILITARES",
@@ -323,7 +326,7 @@ function populateSelects() {
   updateFuelCapacityDisplay();
 }
 
-/* === MÓDULO HORARIOS (CARGOS, TURNOS SIN HORA, PERSONAL Y CAMBIOS POR ROL) === */
+/* === MÓDULO HORARIOS (CARGOS, TURNOS APERTURA/CIERRE/INTERMEDIO, PERSONAL) === */
 function getFilteredScheduleStores() {
   const regionVal = $("scheduleRegionFilter")?.value || "";
   const storeVal = $("scheduleStoreFilter")?.value || "";
@@ -334,62 +337,51 @@ function getFilteredScheduleStores() {
   });
 }
 
-function renderScheduleChips() {
-  const editable = canEditSchedule();
-  const posWrap = $("positionsChips");
-  if (posWrap) {
-    posWrap.innerHTML = state.schedulePositions
-      .map(
-        (p) =>
-          `<span class="sched-chip">${p.name}${
-            editable
-              ? ` <button type="button" class="sched-mini-btn danger" data-del-pos="${p.id}" title="Eliminar cargo">×</button>`
-              : ""
-          }</span>`
-      )
-      .join("");
+function getAvailablePositions() {
+  const byName = new Map();
+  for (const p of state.schedulePositions || []) {
+    byName.set(p.name.trim().toLowerCase(), p);
   }
+  DEFAULT_POSITIONS.forEach((name, idx) => {
+    const key = name.toLowerCase();
+    if (!byName.has(key)) {
+      byName.set(key, { id: `def-${idx + 1}`, name });
+    }
+  });
+  return Array.from(byName.values());
+}
 
-  const shiftsWrap = $("shiftsChips");
-  if (shiftsWrap) {
-    shiftsWrap.innerHTML = state.scheduleShifts
-      .map(
-        (sh) =>
-          `<span class="sched-chip">${sh.name}${
-            editable
-              ? ` <button type="button" class="sched-mini-btn danger" data-del-shift="${sh.id}" title="Eliminar turno">×</button>`
-              : ""
-          }</span>`
-      )
-      .join("");
+function getAvailableShifts() {
+  const byName = new Map();
+  for (const sh of state.scheduleShifts || []) {
+    byName.set(sh.name.trim().toLowerCase(), sh);
   }
+  DEFAULT_SHIFT_NAMES.forEach((name, idx) => {
+    const key = name.toLowerCase();
+    if (!byName.has(key)) {
+      byName.set(key, { id: `def-shift-${idx + 1}`, name });
+    }
+  });
+  return Array.from(byName.values());
+}
+
+function populateScheduleDropdowns() {
+  const positions = getAvailablePositions();
+  const shifts = getAvailableShifts();
 
   const posSelect = $("staffPositionSelect");
   if (posSelect) {
-    posSelect.innerHTML = state.schedulePositions
+    posSelect.innerHTML = positions
       .map((p) => `<option value="${p.id}">${p.name}</option>`)
       .join("");
   }
 
-  posWrap?.querySelectorAll("[data-del-pos]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const id = Number(btn.dataset.delPos);
-      const { error } = await sb.from("schedule_positions").delete().eq("id", id);
-      if (error) return showToast("No se pudo eliminar cargo: " + error.message);
-      showToast("Cargo eliminado.");
-      loadScheduleModule();
-    });
-  });
-
-  shiftsWrap?.querySelectorAll("[data-del-shift]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const id = Number(btn.dataset.delShift);
-      const { error } = await sb.from("schedule_shifts").delete().eq("id", id);
-      if (error) return showToast("No se pudo eliminar turno: " + error.message);
-      showToast("Turno eliminado.");
-      loadScheduleModule();
-    });
-  });
+  const shiftSelect = $("staffShiftSelect");
+  if (shiftSelect) {
+    shiftSelect.innerHTML =
+      shifts.map((sh) => `<option value="${sh.id}">${sh.name}</option>`).join("") +
+      `<option value="__LIBRE__">Libre</option>`;
+  }
 }
 
 function renderScheduleTable() {
@@ -399,13 +391,17 @@ function renderScheduleTable() {
   const editable = canEditSchedule();
   const visibleStoreIds = new Set(getFilteredScheduleStores().map((s) => Number(s.id)));
   const storeMap = new Map(state.stores.map((s) => [Number(s.id), s.name]));
-  const posMap = new Map(state.schedulePositions.map((p) => [Number(p.id), p.name]));
-  const shiftMap = new Map(state.scheduleShifts.map((sh) => [Number(sh.id), sh.name]));
+  const positions = getAvailablePositions();
+  const shifts = getAvailableShifts();
+
+  const posMap = new Map(positions.map((p) => [String(p.id), p.name]));
+  const shiftMap = new Map(shifts.map((sh) => [String(sh.id), sh.name]));
   const assignByStaff = new Map(state.scheduleAssignments.map((a) => [Number(a.staff_id), a]));
 
   const staffRows = state.scheduleStaff.filter((st) => visibleStoreIds.has(Number(st.store_id)));
 
   let apertura = 0;
+  let intermedio = 0;
   let cierre = 0;
   let libre = 0;
 
@@ -418,12 +414,13 @@ function renderScheduleTable() {
         const shiftName = assign?.is_day_off
           ? "Libre"
           : assign?.shift_id
-          ? shiftMap.get(Number(assign.shift_id)) || "Turno"
+          ? shiftMap.get(String(assign.shift_id)) || "Turno"
           : "Sin asignar";
 
         const lower = shiftName.toLowerCase();
         if (person.active) {
           if (lower.includes("apertura")) apertura++;
+          else if (lower.includes("intermedio")) intermedio++;
           else if (lower.includes("cierre")) cierre++;
           else libre++;
         }
@@ -431,11 +428,11 @@ function renderScheduleTable() {
         const shiftOptions =
           `<option value="">Sin asignar</option>` +
           `<option value="__LIBRE__" ${assign?.is_day_off ? "selected" : ""}>Libre</option>` +
-          state.scheduleShifts
+          shifts
             .map(
               (sh) =>
                 `<option value="${sh.id}" ${
-                  !assign?.is_day_off && Number(assign?.shift_id) === Number(sh.id) ? "selected" : ""
+                  !assign?.is_day_off && String(assign?.shift_id) === String(sh.id) ? "selected" : ""
                 }>${sh.name}</option>`
             )
             .join("");
@@ -444,7 +441,7 @@ function renderScheduleTable() {
           <tr>
             <td><strong>${person.full_name}</strong></td>
             <td>${storeMap.get(Number(person.store_id)) || `Tienda ${person.store_id}`}</td>
-            <td>${posMap.get(Number(person.position_id)) || "—"}</td>
+            <td>${posMap.get(String(person.position_id)) || "—"}</td>
             <td>
               ${
                 editable && person.active
@@ -470,8 +467,8 @@ function renderScheduleTable() {
 
   if ($("scheduleStaffTotal")) $("scheduleStaffTotal").textContent = String(staffRows.filter((r) => r.active).length);
   if ($("scheduleAperturaCount")) $("scheduleAperturaCount").textContent = String(apertura);
-  if ($("scheduleCierreCount")) $("scheduleCierreCount").textContent = String(cierre);
-  if ($("scheduleLibreCount")) $("scheduleLibreCount").textContent = String(libre);
+  if ($("scheduleIntermedioCount")) $("scheduleIntermedioCount").textContent = String(intermedio);
+  if ($("scheduleCierreLibreCount")) $("scheduleCierreLibreCount").textContent = `${cierre} / ${libre}`;
 
   tbody.querySelectorAll("[data-assign-staff]").forEach((sel) => {
     sel.addEventListener("change", async () => {
@@ -480,7 +477,7 @@ function renderScheduleTable() {
       const work_date = $("scheduleViewDate")?.value || todayISO();
       const val = sel.value;
       const is_day_off = val === "__LIBRE__";
-      const shift_id = !is_day_off && val ? Number(val) : null;
+      const shift_id = !is_day_off && val && !String(val).startsWith("def-") ? Number(val) : null;
 
       const { error } = await sb.from("schedule_assignments").upsert(
         {
@@ -537,7 +534,7 @@ async function loadScheduleModule() {
   state.scheduleStaff = staff || [];
   state.scheduleAssignments = assigns || [];
 
-  renderScheduleChips();
+  populateScheduleDropdowns();
   renderScheduleTable();
 }
 
@@ -895,7 +892,6 @@ function bindEvents() {
     }
   });
 
-  // Eventos módulo Horarios
   $("refreshScheduleBtn")?.addEventListener("click", loadScheduleModule);
   $("scheduleViewDate")?.addEventListener("change", loadScheduleModule);
   $("scheduleRegionFilter")?.addEventListener("change", renderScheduleTable);
@@ -906,42 +902,38 @@ function bindEvents() {
     if (!canEditSchedule()) return showToast("Sin permiso para agregar personal.");
     const full_name = $("staffFullName")?.value.trim();
     const store_id = Number($("staffStoreSelect")?.value || 0);
-    const position_id = Number($("staffPositionSelect")?.value || 0) || null;
+    const rawPos = $("staffPositionSelect")?.value || "";
+    const position_id = rawPos && !String(rawPos).startsWith("def-") ? Number(rawPos) : null;
+    const rawShift = $("staffShiftSelect")?.value || "";
+    const work_date = $("scheduleViewDate")?.value || todayISO();
     if (!full_name || !store_id) return;
 
-    const { error } = await sb.from("schedule_staff").insert({
-      full_name,
-      store_id,
-      position_id,
-      active: true,
-    });
+    const { data: createdStaff, error } = await sb
+      .from("schedule_staff")
+      .insert({ full_name, store_id, position_id, active: true })
+      .select("id")
+      .single();
     if (error) return showToast("Error agregando persona: " + error.message);
+
+    if (createdStaff?.id && rawShift) {
+      const is_day_off = rawShift === "__LIBRE__";
+      const shift_id = !is_day_off && !String(rawShift).startsWith("def-shift-") ? Number(rawShift) : null;
+      await sb.from("schedule_assignments").upsert(
+        {
+          staff_id: createdStaff.id,
+          store_id,
+          work_date,
+          shift_id,
+          is_day_off,
+          updated_by: state.profile?.id || null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "staff_id,work_date" }
+      );
+    }
+
     showToast(`${full_name} agregado al personal.`);
     $("staffFullName").value = "";
-    await loadScheduleModule();
-  });
-
-  $("schedulePositionForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!canEditSchedule()) return showToast("Sin permiso para agregar cargos.");
-    const name = $("newPositionName")?.value.trim();
-    if (!name) return;
-    const { error } = await sb.from("schedule_positions").insert({ name, active: true });
-    if (error) return showToast("Error agregando cargo: " + error.message);
-    showToast(`Cargo "${name}" agregado.`);
-    $("newPositionName").value = "";
-    await loadScheduleModule();
-  });
-
-  $("scheduleShiftForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!canEditSchedule()) return showToast("Sin permiso para agregar turnos.");
-    const name = $("newShiftName")?.value.trim();
-    if (!name) return;
-    const { error } = await sb.from("schedule_shifts").insert({ name, active: true });
-    if (error) return showToast("Error agregando turno: " + error.message);
-    showToast(`Turno "${name}" agregado.`);
-    $("newShiftName").value = "";
     await loadScheduleModule();
   });
 
