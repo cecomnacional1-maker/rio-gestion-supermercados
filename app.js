@@ -362,8 +362,13 @@ async function loadUsers() {
 async function loadFuelLogs() {
   const tbody = $("fuelTable");
   if (!tbody) return;
-  const { data } = await sb.from("fuel_reports").select("*").order("created_at", { ascending: false }).limit(50);
-  state.fuelLogs = data || [];
+  const { data, error } = await sb.from("fuel_reports").select("*").limit(50);
+  if (error) {
+    console.warn("fuel_reports no disponible:", error.message);
+    state.fuelLogs = [];
+  } else {
+    state.fuelLogs = data || [];
+  }
 
   tbody.innerHTML = state.visibleStores
     .filter((s) => (s.name || "").toLowerCase() !== "el marqués" && (s.name || "").toLowerCase() !== "el marques")
@@ -411,9 +416,8 @@ window.refreshDashboardIndicators = async () => {
 
   const { data: subs } = await sb
     .from("form_submissions")
-    .select("template_id, store_id, status, answers_json, created_at")
+    .select("template_id, store_id, status, answers_json")
     .in("template_id", ids)
-    .order("created_at", { ascending: false })
     .limit(300);
 
   const rows = subs || [];
@@ -794,9 +798,8 @@ function bindEvents() {
 
     const { data, error } = await sb
       .from("form_submissions")
-      .select("store_id, answers_json, created_at")
+      .select("store_id, answers_json")
       .eq("template_id", tpl.id)
-      .order("created_at", { ascending: false })
       .limit(200);
 
     if (error) {
@@ -1041,9 +1044,8 @@ function bindEvents() {
 
     const { data, error } = await sb
       .from("form_submissions")
-      .select("id, store_id, status, answers_json, created_at")
+      .select("id, store_id, status, answers_json")
       .eq("template_id", tplId)
-      .order("created_at", { ascending: false })
       .limit(30);
 
     if (error) return showToast("Error cargando arqueos: " + error.message);
@@ -1286,9 +1288,8 @@ function bindEvents() {
 
     const { data, error } = await sb
       .from("form_submissions")
-      .select("id, store_id, status, answers_json, created_at")
+      .select("id, store_id, status, answers_json")
       .eq("template_id", tplId)
-      .order("created_at", { ascending: false })
       .limit(30);
 
     if (error) return showToast("Error cargando valijas: " + error.message);
