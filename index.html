@@ -360,7 +360,7 @@
                 <form id="valijaRetiroForm">
                   <label class="field-label">TIENDA<select id="valStore" required></select></label>
                   <label class="field-label">N° DE VALIJA / PRECINTO<input id="valPrecinto" type="text" placeholder="Ej. V-2026-0014" required /></label>
-                  <label class="field-label">SUPERVISOR DE TURNO QUE ENTREGA<select id="valSupervisorSelect" required></select></label>
+                  <label class="field-label">SUPERVISOR DE TURNO QUE ENTREGA<input id="valSupervisorSelect" type="text" required placeholder="Nombre y apellido" /></label>
                   <div class="schedule-time-fields">
                     <label class="field-label">MONTO RETIRADO ($)<input id="valRetiroUsd" type="number" min="0" step="0.01" value="0" required /></label>
                     <label class="field-label">MONTO RETIRADO (Bs)<input id="valRetiroBs" type="number" min="0" step="0.01" value="0" required /></label>
@@ -654,6 +654,8 @@
                   <option value="HUR-REG">Control de hurtos</option>
                   <option value="CON-REG">Consumos</option>
                   <option value="FUEL">Gasoil</option>
+                  <option value="ARQ">Arqueos</option>
+                  <option value="VALIJA">Valijas</option>
                 </select>
               </label>
               <label><span>REGIÓN</span><select id="historyRegion"></select></label>
@@ -671,7 +673,7 @@
                 <div><h2>Registros encontrados</h2><p id="historyResultMeta">Vista previa de los datos filtrados</p></div>
                 <button class="button button-primary" id="historyExportBtn" type="button" disabled>Descargar para Excel (.csv)</button>
               </div>
-              <p class="history-limitation">La exportación incluye afluencia, hurtos, consumos y gasoil disponibles en esta versión. Arqueos y valijas aún no guardan datos desde estos archivos.</p>
+              <p class="history-limitation">La exportación incluye afluencia, hurtos, consumos, gasoil, arqueos y valijas, respetando tu alcance de tiendas.</p>
               <div class="table-scroll">
                 <table>
                   <thead><tr><th>Fecha</th><th>Módulo</th><th>Región</th><th>Tienda</th><th>Estado</th><th>Litros</th><th>Detalle</th></tr></thead>
@@ -682,7 +684,7 @@
             <article class="panel history-clear-panel" id="clearOperationalDataPanel" style="display:none">
               <div>
                 <h2>Limpiar registros operativos</h2>
-                <p>Retira afluencia, hurtos, consumos, control final, gasoil y alertas de los módulos activos y guarda una copia restaurable. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
+                <p>Retira los registros operativos —incluidos arqueos, valijas, formularios, gasoil y alertas— de los módulos activos y guarda una copia restaurable. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
               </div>
               <button class="button button-danger" id="clearOperationalDataBtn" type="button">Archivar y limpiar registros</button>
             </article>
@@ -694,8 +696,8 @@
               <p class="history-notice" id="operationalArchivesStatus">Cargando copias archivadas...</p>
               <div class="table-scroll">
                 <table>
-                  <thead><tr><th>Fecha del archivo</th><th>Creado por</th><th>Registros</th><th>Formularios</th><th>Gasoil</th><th>Alertas</th><th>Estado</th><th>Acción</th></tr></thead>
-                  <tbody id="operationalArchivesTable"><tr><td colspan="8">No hay copias archivadas.</td></tr></tbody>
+                  <thead><tr><th>Fecha del archivo</th><th>Creado por</th><th>Registros</th><th>Formularios</th><th>Gasoil</th><th>Arqueos</th><th>Valijas</th><th>Alertas</th><th>Estado</th><th>Acción</th></tr></thead>
+                  <tbody id="operationalArchivesTable"><tr><td colspan="10">No hay copias archivadas.</td></tr></tbody>
                 </table>
               </div>
             </article>
@@ -708,6 +710,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=36"></script>
+    <script charset="utf-8" src="./app.js?v=37"></script>
   </body>
 </html>
