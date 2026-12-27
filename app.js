@@ -26,6 +26,39 @@ const ROLE_LABELS = {
   operator: "Operador",
 };
 
+const FORMAT_META = {
+  "CLI-CNT": {
+    eyebrow: "AFUENCIA · CORTES MILITARES",
+    title: "Conteo de clientes",
+    subtitle: "Registro por franjas (12:00, 15:00, 18:00, 22:00 y 00:00 opcional).",
+    summaryTitle: "Conteo por tienda",
+  },
+  "HUR-REG": {
+    eyebrow: "PREVENCIÓN · PÉRDIDAS",
+    title: "Control de hurtos",
+    subtitle: "Casos detectados, artículos y montos recuperados por tienda.",
+    summaryTitle: "Últimos hurtos por tienda",
+  },
+  "CON-REG": {
+    eyebrow: "OPERACIÓN INTERNA",
+    title: "Consumos",
+    subtitle: "Control de consumos internos y externos.",
+    summaryTitle: "Últimos consumos por tienda",
+  },
+  "ARQ-PMV": {
+    eyebrow: "CAJA · CONCILIACIÓN",
+    title: "Arqueos y Pago Móvil",
+    subtitle: "Cuadres de caja y verificaciones de Pago Móvil.",
+    summaryTitle: "Últimos arqueos por tienda",
+  },
+  "EGR-CTL": {
+    eyebrow: "CIERRE OPERATIVO · PRIORITARIO",
+    title: "Control final / egreso",
+    subtitle: "Validación de salida, novedades de cierre y conformidad de tienda.",
+    summaryTitle: "Cierres / egresos por tienda",
+  },
+};
+
 const $ = (id) => document.getElementById(id);
 
 function showToast(msg) {
@@ -88,17 +121,30 @@ function stopAlarmUI() {
   $("alarmBanner")?.classList.remove("show");
 }
 
-function switchPage(pageId) {
-  document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+function setActiveNav(pageId, templateCode = "") {
   document.querySelectorAll(".nav-link").forEach((b) => b.classList.remove("active"));
-  const target = $(`page-${pageId}`);
-  const btn = document.querySelector(`.nav-link[data-page="${pageId}"]`);
-  if (target) target.classList.add("active");
+  let btn = null;
+  if (pageId === "registros" && templateCode) {
+    btn = document.querySelector(`.nav-link[data-page="registros"][data-template="${templateCode}"]`);
+  }
+  if (!btn) {
+    btn = document.querySelector(`.nav-link[data-page="${pageId}"]`);
+  }
   if (btn) btn.classList.add("active");
+}
+
+function switchPage(pageId, templateCode = "") {
+  document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+  const target = $(`page-${pageId}`);
+  if (target) target.classList.add("active");
+  setActiveNav(pageId, templateCode);
   document.body.classList.remove("menu-open");
 
   if (pageId === "valijas" && typeof window.refreshValijasModule === "function") {
     window.refreshValijasModule();
+  }
+  if (pageId === "dashboard" && typeof window.refreshDashboardIndicators === "function") {
+    window.refreshDashboardIndicators();
   }
 }
 
@@ -120,7 +166,7 @@ function applyRolePermissions() {
       const el = document.querySelector(`.nav-link[data-page="${p}"]`);
       if (el) el.style.display = "none";
     });
-    switchPage("registros");
+    switchPage("registros", "CLI-CNT");
   }
 
   const capEditor = $("fuelCapacityEditor");
@@ -333,6 +379,68 @@ function subscribeAlarms() {
     .subscribe();
 }
 
+window.refreshDashboardIndicators = async () => {
+  const { data: tpls } = await sb
+    .from("form_templates")
+    .select("id, code")
+    .in("code", ["CLI-CNT", "HUR-REG", "EGR-CTL"]);
+
+  if (!tpls?.length) return;
+  const idByCode = Object.fromEntries(tpls.map((t) => [t.code, t.id]));
+  const ids = Object.values(idByCode).filter(Boolean);
+
+  const { data: subs } = await sb
+    .from("form_submissions")
+    .select("template_id, store_id, answers_json, created_at")
+    .in("template_id", ids)
+    .order("created_at", { ascending: false })
+    .limit(300);
+
+  const rows = subs || [];
+  const storeMap = new Map((state.stores || []).map((s) => [Number(s.id), s.name]));
+
+  const cliLatest = new Map();
+  rows
+    .filter((r) => r.template_id === idByCode["CLI-CNT"])
+    .forEach((r) => {
+      const sid = Number(r.store_id);
+      if (!cliLatest.has(sid)) cliLatest.set(sid, r.answers_json || {});
+    });
+
+  let totalClientes = 0;
+  cliLatest.forEach((ans) => {
+    const nums = Object.entries(ans || {})
+      .filter(([k, v]) => {
+        const kl = k.toLowerCase();
+        return (
+          typeof v === "number" ||
+          (!Number.isNaN(Number(v)) && v !== "" && !kl.includes("obs") && !kl.includes("operador"))
+        );
+      })
+      .map(([, v]) => Number(v || 0));
+    totalClientes += nums.slice(0, 5).reduce((a, b) => a + b, 0);
+  });
+
+  const totalTiendas = state.visibleStores?.length || state.stores?.length || 24;
+  if ($("dashTotal")) $("dashTotal").textContent = formatNum(totalClientes);
+  if ($("dashCoverage")) $("dashCoverage").textContent = `${cliLatest.size} / ${totalTiendas}`;
+
+  const egrRows = rows.filter((r) => r.template_id === idByCode["EGR-CTL"]);
+  const egrStores = new Set(egrRows.map((r) => Number(r.store_id)));
+  const lastEgr = egrRows[0];
+
+  if ($("dashEgrCount")) $("dashEgrCount").textContent = `${egrStores.size} tiendas`;
+  if ($("dashEgrLastStore")) {
+    $("dashEgrLastStore").textContent = lastEgr
+      ? storeMap.get(Number(lastEgr.store_id)) || `Tienda ${lastEgr.store_id}`
+      : "Sin cierre";
+  }
+  if ($("dashEgrStatus")) {
+    const pendientes = Math.max(0, totalTiendas - egrStores.size);
+    $("dashEgrStatus").textContent = pendientes === 0 ? "Cierres al día" : `${pendientes} pendientes`;
+  }
+};
+
 let bootstrapping = false;
 
 async function bootstrapSession(session) {
@@ -367,7 +475,7 @@ async function bootstrapSession(session) {
     $("authOverlay")?.classList.add("hidden");
     applyRolePermissions();
     await loadCatalogs();
-    await Promise.all([loadUsers(), loadFuelLogs()]);
+    await Promise.all([loadUsers(), loadFuelLogs(), window.refreshDashboardIndicators()]);
     subscribeAlarms();
 
     if (typeof window.initDynamicFormatsModule === "function") {
@@ -383,7 +491,9 @@ async function bootstrapSession(session) {
 
 function bindEvents() {
   document.querySelectorAll(".nav-link").forEach((btn) => {
-    btn.addEventListener("click", () => switchPage(btn.dataset.page));
+    btn.addEventListener("click", () => {
+      switchPage(btn.dataset.page, btn.dataset.template || "");
+    });
   });
   document.querySelectorAll("[data-go]").forEach((btn) => {
     btn.addEventListener("click", () => switchPage(btn.dataset.go));
@@ -565,14 +675,24 @@ function bindEvents() {
     return raw;
   }
 
-  function renderFields(tpl) {
-    const container = document.getElementById("dynamicFormFields");
+  function applyFormatMeta(tpl) {
+    const metaCfg = FORMAT_META[tpl.code] || {};
+    const eyebrowEl = document.getElementById("activeTemplateEyebrow");
     const titleEl = document.getElementById("activeTemplateTitle");
     const metaEl = document.getElementById("activeTemplateMeta");
+    const summaryTitleEl = document.getElementById("summaryPanelTitle");
+
+    if (eyebrowEl) eyebrowEl.textContent = metaCfg.eyebrow || "FORMULARIOS OPERATIVOS · SUPABASE";
+    if (titleEl) titleEl.textContent = metaCfg.title || tpl.name || tpl.code;
+    if (metaEl) metaEl.textContent = metaCfg.subtitle || `Código: ${tpl.code} · Categoría: ${tpl.category || "Operativo"}`;
+    if (summaryTitleEl) summaryTitleEl.textContent = metaCfg.summaryTitle || "Resumen por tienda";
+  }
+
+  function renderFields(tpl) {
+    const container = document.getElementById("dynamicFormFields");
     if (!container || !tpl) return;
 
-    if (titleEl) titleEl.textContent = tpl.name || tpl.code;
-    if (metaEl) metaEl.textContent = `Código: ${tpl.code} · Categoría: ${tpl.category || "Operativo"}`;
+    applyFormatMeta(tpl);
 
     const fields = parseSchema(tpl.schema_json);
     if (!fields.length) {
@@ -641,16 +761,16 @@ function bindEvents() {
     const meta = document.getElementById("cliSummaryMeta");
     if (!tbody) return;
 
-    const cliTpl = templatesCache.find((t) => t.code === "CLI-CNT");
-    if (!cliTpl) {
-      tbody.innerHTML = '<tr><td colspan="7">Plantilla CLI-CNT no disponible.</td></tr>';
+    const tpl = templatesCache.find((t) => t.code === activeCode) || templatesCache.find((t) => t.code === "CLI-CNT");
+    if (!tpl) {
+      tbody.innerHTML = '<tr><td colspan="7">Plantilla no disponible.</td></tr>';
       return;
     }
 
     const { data, error } = await sb
       .from("form_submissions")
       .select("store_id, answers_json, created_at")
-      .eq("template_id", cliTpl.id)
+      .eq("template_id", tpl.id)
       .order("created_at", { ascending: false })
       .limit(200);
 
@@ -691,10 +811,10 @@ function bindEvents() {
       ...getCortes(ans),
     }));
 
-    if (meta) meta.textContent = `${rows.length} tiendas con conteo reportado`;
+    if (meta) meta.textContent = `${rows.length} tiendas con reporte en ${tpl.code}`;
 
     if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="7">Sin conteos de clientes registrados aún.</td></tr>';
+      tbody.innerHTML = `<tr><td colspan="7">Sin registros en ${tpl.code} aún.</td></tr>`;
       return;
     }
 
@@ -728,6 +848,7 @@ function bindEvents() {
       const current = templatesCache.find((t) => t.code === activeCode) || templatesCache[0];
       activeCode = current.code;
       renderFields(current);
+      setActiveNav("registros", activeCode);
       setStatusNotice(`Conectado · ${templatesCache.length} formatos cargados.`);
       await loadClientCountsByStore();
     } else {
@@ -737,25 +858,33 @@ function bindEvents() {
 
   function bindDynamicEvents() {
     document.querySelectorAll("#formatSelectorPills .format-pill").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         activeCode = btn.dataset.code;
+        setActiveNav("registros", activeCode);
         const tpl = templatesCache.find((t) => t.code === activeCode);
-        if (tpl) renderFields(tpl);
+        if (tpl) {
+          renderFields(tpl);
+          await loadClientCountsByStore();
+        }
       });
     });
 
     document.querySelectorAll(".nav-link[data-template]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         const code = btn.dataset.template;
         activeCode = code;
+        setActiveNav("registros", code);
         const pill = document.querySelector(`#formatSelectorPills .format-pill[data-code="${code}"]`);
         if (pill) {
-          pill.click();
-        } else {
-          const tpl = templatesCache.find((t) => t.code === code);
-          if (tpl) renderFields(tpl);
+          document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => b.classList.remove("active"));
+          pill.classList.add("active");
+        }
+        const tpl = templatesCache.find((t) => t.code === code);
+        if (tpl) {
+          renderFields(tpl);
+          await loadClientCountsByStore();
         }
       });
     });
@@ -765,7 +894,8 @@ function bindEvents() {
       refreshBtn.addEventListener("click", async () => {
         await loadStoresSelect();
         await loadTemplatesAndKpis();
-        showToast("Formatos y conteo actualizados.");
+        await window.refreshDashboardIndicators();
+        showToast("Formatos y resumen actualizados.");
       });
     }
 
@@ -809,7 +939,7 @@ function bindEvents() {
 
         form.reset();
         renderFields(tpl);
-        await loadTemplatesAndKpis();
+        await Promise.all([loadClientCountsByStore(), window.refreshDashboardIndicators()]);
         showToast("Registro guardado en Supabase.");
       });
     }
