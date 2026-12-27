@@ -17,6 +17,7 @@ const state = {
   scheduleShifts: [],
   scheduleStaff: [],
   scheduleAssignments: [],
+  bcvRate: Number(localStorage.getItem("rio_bcv_rate") || 0),
   audioCtx: null,
   alarmInterval: null,
   alarmChannel: null,
@@ -124,6 +125,46 @@ function updateLiveClock() {
   el.textContent = `${fecha} · ${hora}`;
 }
 
+function updateCfUsdPreview() {
+  const bs = Number($("cfBs")?.value || 0);
+  const rate = Number($("cfRate")?.value || state.bcvRate || 0);
+  const usd = rate > 0 ? bs / rate : 0;
+  const el = $("cfUsdPreview");
+  if (el) {
+    el.textContent =
+      rate > 0
+        ? `Equivalente calculado: $${usd.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD (tasa ${rate.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 4 })})`
+        : "Equivalente calculado: ingresa la tasa BCV";
+  }
+}
+
+async function fetchBcvRate() {
+  const pill = $("liveBcv");
+  const rateInput = $("cfRate");
+  try {
+    const res = await fetch("https://ve.dolarapi.com/v1/dolares/oficial");
+    const data = await res.json();
+    const rate = Number(data?.promedio || data?.venta || 0);
+    if (rate > 0) {
+      state.bcvRate = rate;
+      localStorage.setItem("rio_bcv_rate", String(rate));
+    }
+  } catch (err) {
+    console.warn("No se pudo actualizar tasa BCV en vivo:", err);
+  }
+
+  if (pill) {
+    pill.textContent =
+      state.bcvRate > 0
+        ? `BCV: ${state.bcvRate.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs/$`
+        : "BCV: N/D";
+  }
+  if (rateInput && (!rateInput.value || Number(rateInput.value) <= 0) && state.bcvRate > 0) {
+    rateInput.value = state.bcvRate.toFixed(4);
+    updateCfUsdPreview();
+  }
+}
+
 function showToast(msg) {
   const el = $("toast");
   if (!el) return;
@@ -207,6 +248,10 @@ function switchPage(pageId, templateCode = "") {
     loadScheduleModule();
   }
   if (pageId === "control-final") {
+    if ($("cfRate") && (! $("cfRate").value || Number($("cfRate").value) <= 0) && state.bcvRate > 0) {
+      $("cfRate").value = state.bcvRate.toFixed(4);
+    }
+    updateCfUsdPreview();
     loadControlFinalModule();
   }
   if (pageId === "valijas" && typeof window.refreshValijasModule === "function") {
@@ -700,8 +745,9 @@ async function loadControlFinalModule() {
       .slice(0, 30)
       .map((r) => {
         const a = r.answers_json || {};
-        const usd = Number(a.monto_recuperado_usd ?? a.recuperacion_usd ?? a.monto ?? 0) || 0;
         const bs = Number(a.monto_recuperado_bs ?? a.recuperacion_bs ?? 0) || 0;
+        const rate = Number(a.tasa_bcv ?? 0) || 0;
+        const usd = Number(a.monto_recuperado_usd ?? (rate > 0 ? bs / rate : 0)) || 0;
         const cases = Number(a.casos_recuperados ?? 1) || 0;
         totalUsd += usd;
         totalBs += bs;
@@ -711,16 +757,18 @@ async function loadControlFinalModule() {
           <tr>
             <td><strong>${storeMap.get(Number(r.store_id)) || `Tienda ${r.store_id}`}</strong></td>
             <td>${a.tipo_cierre || "Cierre final"}</td>
-            <td>$${formatNum(usd)}</td>
             <td>${formatNum(bs)} Bs</td>
-            <td>${formatNum(cases)}</td>
+            <td>${rate > 0 ? rate.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</td>
+            <td><strong>$${usd.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
           </tr>`;
       })
       .join("");
   }
 
-  if ($("cfTotalUsd")) $("cfTotalUsd").textContent = `$${formatNum(totalUsd)}`;
   if ($("cfTotalBs")) $("cfTotalBs").textContent = `${formatNum(totalBs)} Bs`;
+  if ($("cfTotalUsd")) {
+    $("cfTotalUsd").textContent = `$${totalUsd.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
   if ($("cfTotalCases")) $("cfTotalCases").textContent = formatNum(totalCases);
 }
 
@@ -843,9 +891,9 @@ window.refreshDashboardIndicators = async () => {
   recRows.forEach((r) => {
     const sid = Number(r.store_id);
     const ans = r.answers_json || {};
-    const usd = Number(ans.monto_recuperado_usd ?? ans.recuperacion_usd ?? ans.monto ?? 0) || 0;
     const bs = Number(ans.monto_recuperado_bs ?? ans.recuperacion_bs ?? 0) || 0;
-    const recVal = usd > 0 ? usd : bs;
+    const rate = Number(ans.tasa_bcv ?? state.bcvRate ?? 0) || 0;
+    const recVal = Number(ans.monto_recuperado_usd ?? (rate > 0 ? bs / rate : bs)) || 0;
     totalRecovered += recVal;
     recoveryByStore.set(sid, (recoveryByStore.get(sid) || 0) + recVal);
   });
@@ -853,7 +901,9 @@ window.refreshDashboardIndicators = async () => {
   const topCasesEntry = Array.from(casesByStore.entries()).sort((a, b) => b[1] - a[1])[0];
   const topRecEntry = Array.from(recoveryByStore.entries()).sort((a, b) => b[1] - a[1])[0];
 
-  if ($("dashRecovered")) $("dashRecovered").textContent = formatNum(totalRecovered);
+  if ($("dashRecovered")) {
+    $("dashRecovered").textContent = `$${totalRecovered.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
   if ($("dashTheftCases")) $("dashTheftCases").textContent = formatNum(totalCases);
 
   if ($("dashTopTheftStore")) {
@@ -874,7 +924,7 @@ window.refreshDashboardIndicators = async () => {
   }
   if ($("dashTopRecoveryAmount")) {
     $("dashTopRecoveryAmount").textContent = topRecEntry
-      ? `${formatNum(topRecEntry[1])} recuperados`
+      ? `$${topRecEntry[1].toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} recuperados`
       : "Tienda con más recuperaciones en el período";
   }
 };
@@ -1026,11 +1076,22 @@ function bindEvents() {
     loadFuelLogs();
   });
 
-  $("refreshControlFinalBtn")?.addEventListener("click", loadControlFinalModule);
+  $("refreshControlFinalBtn")?.addEventListener("click", async () => {
+    await fetchBcvRate();
+    await loadControlFinalModule();
+  });
+  $("cfBs")?.addEventListener("input", updateCfUsdPreview);
+  $("cfRate")?.addEventListener("input", updateCfUsdPreview);
+
   $("controlFinalForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const storeId = Number($("cfStore")?.value || 0);
     if (!storeId) return showToast("Selecciona una tienda.");
+
+    const bs = Number($("cfBs")?.value || 0);
+    const rate = Number($("cfRate")?.value || state.bcvRate || 0);
+    if (rate <= 0) return showToast("Indica una tasa BCV válida.");
+    const usd = Number((bs / rate).toFixed(2));
 
     const { data: tpl, error: tplErr } = await sb
       .from("form_templates")
@@ -1045,8 +1106,9 @@ function bindEvents() {
     const answers = {
       fecha: $("cfDate")?.value || todayISO(),
       tipo_cierre: $("cfCloseType")?.value || "Cierre de jornada",
-      monto_recuperado_usd: Number($("cfUsd")?.value || 0),
-      monto_recuperado_bs: Number($("cfBs")?.value || 0),
+      monto_recuperado_bs: bs,
+      tasa_bcv: rate,
+      monto_recuperado_usd: usd,
       casos_recuperados: Number($("cfCases")?.value || 0),
       observacion: $("cfNotes")?.value?.trim() || "",
     };
@@ -1064,9 +1126,10 @@ function bindEvents() {
     showToast("Control final guardado.");
     $("controlFinalForm").reset();
     if ($("cfDate")) $("cfDate").value = todayISO();
-    if ($("cfUsd")) $("cfUsd").value = "0";
     if ($("cfBs")) $("cfBs").value = "0";
     if ($("cfCases")) $("cfCases").value = "1";
+    if ($("cfRate") && state.bcvRate > 0) $("cfRate").value = state.bcvRate.toFixed(4);
+    updateCfUsdPreview();
     await loadControlFinalModule();
     if (typeof window.refreshDashboardIndicators === "function") {
       await window.refreshDashboardIndicators();
@@ -1143,6 +1206,8 @@ function bindEvents() {
   if ($("dashboardDate")) $("dashboardDate").value = todayISO();
   if ($("scheduleViewDate")) $("scheduleViewDate").value = todayISO();
   if ($("cfDate")) $("cfDate").value = todayISO();
+  if ($("cfRate") && state.bcvRate > 0) $("cfRate").value = state.bcvRate.toFixed(4);
+  updateCfUsdPreview();
 }
 
 /* === MÓDULO DINÁMICO: FORMATOS OPERATIVOS (SUPABASE) === */
@@ -1470,6 +1535,8 @@ function bindEvents() {
 
 updateLiveClock();
 setInterval(updateLiveClock, 1000);
+fetchBcvRate();
+setInterval(fetchBcvRate, 30 * 60 * 1000);
 bindEvents();
 
 sb.auth.getSession().then(({ data }) => {
