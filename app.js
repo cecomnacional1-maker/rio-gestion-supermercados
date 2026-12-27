@@ -471,6 +471,9 @@ function applyRolePermissions() {
   const canAdminister = role === "admin";
   if ($("editUserCard")) $("editUserCard").style.display = canAdminister ? "" : "none";
   if ($("storeAdminCard")) $("storeAdminCard").style.display = canAdminister ? "" : "none";
+  if ($("clearOperationalDataPanel")) {
+    $("clearOperationalDataPanel").style.display = canAdminister ? "" : "none";
+  }
 
   const isMonday = new Date().getDay() === 1;
   if (isMonday && ["admin", "cecom", "operator", "supervisor", "coordinator"].includes(role)) {
@@ -2203,6 +2206,64 @@ function bindEvents() {
       `Se solicitó la descarga de ${state.historyRows.length.toLocaleString("es-VE")} registros. ` +
       "Si no comenzó automáticamente, pulsa el enlace de descarga que aparece debajo.";
     showToast("Archivo preparado para Excel.");
+  });
+  $("clearOperationalDataBtn")?.addEventListener("click", async () => {
+    if (state.profile?.role !== "admin") {
+      return showToast("Solo un administrador puede borrar registros operativos.");
+    }
+    if (
+      !window.confirm(
+        "Se borrarán permanentemente los registros operativos de todas las tiendas. " +
+        "Se conservarán usuarios, tiendas, regiones, permisos y horarios. ¿Continuar?"
+      )
+    ) {
+      return;
+    }
+
+    const confirmation = window.prompt('Escribe "BORRAR REGISTROS" para confirmar:');
+    if (confirmation?.trim() !== "BORRAR REGISTROS") {
+      return showToast("Limpieza cancelada; no se borró ningún registro.");
+    }
+
+    const button = $("clearOperationalDataBtn");
+    if (button) button.disabled = true;
+    try {
+      const result = await callManageUsers({ action: "clear_operational_data" });
+      const deleted = result.deleted || {};
+      const deletedCount = Object.values(deleted).reduce(
+        (total, count) => total + Number(count || 0),
+        0
+      );
+
+      state.historyRows = [];
+      renderHistoryRows([]);
+      if ($("historyResultMeta")) $("historyResultMeta").textContent = "Limpieza completada";
+      if ($("historyStatus")) {
+        $("historyStatus").textContent =
+          `Limpieza completada. Se eliminaron ${deletedCount.toLocaleString("es-VE")} registros operativos.`;
+      }
+      $("historyExportBtn").disabled = true;
+      $("historyDownloadFallbackWrap").hidden = true;
+      if (state.historyDownloadUrl) {
+        URL.revokeObjectURL(state.historyDownloadUrl);
+        state.historyDownloadUrl = "";
+      }
+
+      await Promise.all([
+        loadFuelLogs(),
+        loadControlFinalModule(),
+        window.refreshDashboardIndicators(),
+        window.refreshAfluencia(),
+      ]);
+      if (typeof window.initDynamicFormatsModule === "function") {
+        await window.initDynamicFormatsModule();
+      }
+      showToast(`Se eliminaron ${deletedCount.toLocaleString("es-VE")} registros.`);
+    } catch (error) {
+      showToast("Error al limpiar registros: " + error.message);
+    } finally {
+      if (button) button.disabled = false;
+    }
   });
   document.querySelectorAll(".group-tab[data-group]").forEach((button) => {
     button.addEventListener("click", () => {
