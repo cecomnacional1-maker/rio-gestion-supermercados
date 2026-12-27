@@ -23,6 +23,7 @@ const state = {
   alarmChannel: null,
   afluenciaGroup: "day",
   afluenciaCsvRows: [],
+  historyRows: [],
 };
 
 const ROLE_LABELS = {
@@ -177,6 +178,10 @@ function showToast(msg) {
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function localISODate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function formatNum(n) {
@@ -409,6 +414,9 @@ function switchPage(pageId, templateCode = "") {
   if (pageId === "dashboard" && typeof window.refreshDashboardIndicators === "function") {
     window.refreshDashboardIndicators();
   }
+  if (pageId === "historial" && state.profile) {
+    loadHistoryModule();
+  }
 }
 
 function canEditSchedule() {
@@ -510,6 +518,7 @@ async function loadCatalogs() {
   // Keep all client-side store lookups inside the authenticated user's scope.
   state.stores = [...state.visibleStores];
   populateSelects();
+  populateHistoryFilters();
 }
 
 function getStoresForRegion(regionId = "") {
@@ -531,6 +540,238 @@ function populateStoreFilter(selectId, regionSelectId) {
 
   if (stores.some((store) => String(store.id) === selectedStoreId)) {
     select.value = selectedStoreId;
+  }
+}
+
+function populateHistoryFilters() {
+  const regionSelect = $("historyRegion");
+  const storeSelect = $("historyStore");
+  if (!regionSelect || !storeSelect) return;
+
+  const previousRegion = regionSelect.value;
+  regionSelect.replaceChildren(new Option("Todas", ""));
+  [...new Set(state.visibleStores.map((store) => String(store.region_id)))]
+    .forEach((regionId) => {
+      const region = state.regions.find((item) => String(item.id) === regionId);
+      if (region) regionSelect.add(new Option(region.name, region.id));
+    });
+  if ([...regionSelect.options].some((option) => option.value === previousRegion)) {
+    regionSelect.value = previousRegion;
+  }
+  populateHistoryStoreFilter();
+
+  const from = $("historyDateFrom");
+  const to = $("historyDateTo");
+  if (from && !from.value) {
+    const start = new Date();
+    start.setDate(start.getDate() - 30);
+    from.value = localISODate(start);
+  }
+  if (to && !to.value) to.value = localISODate(new Date());
+}
+
+function populateHistoryStoreFilter() {
+  const select = $("historyStore");
+  if (!select) return;
+  const previousStore = select.value;
+  select.replaceChildren(new Option("Todas", ""));
+  const stores = getStoresForRegion($("historyRegion")?.value || "");
+  stores.forEach((store) => select.add(new Option(store.name, store.id)));
+  if (stores.some((store) => String(store.id) === previousStore)) {
+    select.value = previousStore;
+  }
+}
+
+function historyDetailText(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return String(value ?? "");
+  }
+  return Object.entries(value)
+    .map(([key, item]) => {
+      const label = key.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+      const text = item && typeof item === "object" ? JSON.stringify(item) : String(item ?? "");
+      return `${label}: ${text}`;
+    })
+    .join(" | ");
+}
+
+function renderHistoryRows(rows) {
+  const tbody = $("historyTable");
+  if (!tbody) return;
+  tbody.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 7;
+    td.textContent = "No hay registros con estos filtros.";
+    tr.append(td);
+    tbody.append(tr);
+    return;
+  }
+
+  rows.slice(0, 50).forEach((row) => {
+    const tr = document.createElement("tr");
+    const values = [
+      row.date,
+      row.module,
+      row.region,
+      row.store,
+      row.status,
+      row.liters,
+      row.detail,
+    ];
+    values.forEach((value, index) => {
+      const td = document.createElement("td");
+      td.textContent = String(value ?? "");
+      if (index === 6) td.className = "history-detail";
+      tr.append(td);
+    });
+    tbody.append(tr);
+  });
+}
+
+async function loadHistoryModule() {
+  const status = $("historyStatus");
+  const meta = $("historyResultMeta");
+  const exportButton = $("historyExportBtn");
+  const applyButton = $("historyApplyBtn");
+  if (!status || !exportButton) return;
+
+  const fromDate = $("historyDateFrom")?.value || "";
+  const toDate = $("historyDateTo")?.value || "";
+  const selectedModule = $("historyModule")?.value || "all";
+  const regionId = $("historyRegion")?.value || "";
+  const selectedStoreId = $("historyStore")?.value || "";
+
+  if (fromDate && toDate && fromDate > toDate) {
+    status.textContent = "La fecha “Desde” no puede ser posterior a “Hasta”.";
+    return;
+  }
+
+  const scopedStores = getStoresForRegion(regionId).filter(
+    (store) => !selectedStoreId || String(store.id) === selectedStoreId
+  );
+  if (!scopedStores.length) {
+    state.historyRows = [];
+    renderHistoryRows([]);
+    if (meta) meta.textContent = "0 registros";
+    exportButton.disabled = true;
+    status.textContent = "No hay tiendas dentro del alcance seleccionado.";
+    return;
+  }
+
+  if (applyButton) applyButton.disabled = true;
+  exportButton.disabled = true;
+  status.textContent = "Consultando registros...";
+  state.historyRows = [];
+  renderHistoryRows([]);
+
+  try {
+    const storeIds = scopedStores.map((store) => store.id);
+    const storeById = new Map(scopedStores.map((store) => [String(store.id), store]));
+    const regionById = new Map(state.regions.map((region) => [String(region.id), region.name]));
+    const resultRows = [];
+    const fromTimestamp = fromDate ? new Date(`${fromDate}T00:00:00`).toISOString() : null;
+    const toTimestamp = toDate ? new Date(`${toDate}T23:59:59.999`).toISOString() : null;
+
+    if (selectedModule !== "FUEL") {
+      const { data: templates, error: templatesError } = await sb
+        .from("form_templates")
+        .select("id,code,name")
+        .in("code", ["CLI-CNT", "HUR-REG", "CON-REG"]);
+      if (templatesError) throw templatesError;
+
+      const includedTemplates = (templates || []).filter((template) =>
+        selectedModule === "all" || template.code === selectedModule
+      );
+      const templateIds = includedTemplates.map((template) => template.id);
+      const templateById = new Map(includedTemplates.map((template) => [String(template.id), template]));
+
+      if (templateIds.length) {
+        const pageSize = 1000;
+        for (let offset = 0; ; offset += pageSize) {
+          let query = sb
+            .from("form_submissions")
+            .select("template_id, store_id, answers_json, submitted_at, status")
+            .in("template_id", templateIds)
+            .in("store_id", storeIds)
+            .order("submitted_at", { ascending: false })
+            .range(offset, offset + pageSize - 1);
+          if (fromTimestamp) query = query.gte("submitted_at", fromTimestamp);
+          if (toTimestamp) query = query.lte("submitted_at", toTimestamp);
+
+          const { data, error } = await query;
+          if (error) throw error;
+          (data || []).forEach((record) => {
+            const store = storeById.get(String(record.store_id));
+            const template = templateById.get(String(record.template_id));
+            if (!store || !template) return;
+            resultRows.push({
+              date: record.submitted_at || "",
+              module: FORMAT_META[template.code]?.title || template.name || template.code,
+              code: template.code,
+              region: regionById.get(String(store.region_id)) || "",
+              store: store.name,
+              status: record.status || "Enviado",
+              liters: "",
+              detail: historyDetailText(record.answers_json),
+            });
+          });
+          if (!data || data.length < pageSize) break;
+        }
+      }
+    }
+
+    if (selectedModule === "all" || selectedModule === "FUEL") {
+      const pageSize = 1000;
+      for (let offset = 0; ; offset += pageSize) {
+        let query = sb
+          .from("fuel_reports")
+          .select("store_id, report_date, available_liters")
+          .in("store_id", storeIds)
+          .order("report_date", { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (fromDate) query = query.gte("report_date", fromDate);
+        if (toDate) query = query.lte("report_date", toDate);
+
+        const { data, error } = await query;
+        if (error) throw error;
+        (data || []).forEach((record) => {
+          const store = storeById.get(String(record.store_id));
+          if (!store) return;
+          resultRows.push({
+            date: record.report_date || "",
+            module: "Control de gasoil",
+            code: "FUEL",
+            region: regionById.get(String(store.region_id)) || "",
+            store: store.name,
+            status: "Reportado",
+            liters: record.available_liters ?? "",
+            detail: "Reporte semanal de combustible",
+          });
+        });
+        if (!data || data.length < pageSize) break;
+      }
+    }
+
+    resultRows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    state.historyRows = resultRows;
+    renderHistoryRows(resultRows);
+    if (meta) {
+      meta.textContent = `${resultRows.length.toLocaleString("es-VE")} registros; se muestran hasta 50 en la vista previa.`;
+    }
+    exportButton.disabled = resultRows.length === 0;
+    status.textContent = resultRows.length
+      ? `Se encontraron ${resultRows.length.toLocaleString("es-VE")} registros. La descarga incluirá todos los resultados y respetará tu alcance de tiendas.`
+      : "No hay registros para los filtros elegidos.";
+  } catch (error) {
+    console.error("Error consultando historial:", error);
+    status.textContent = `No se pudo consultar el historial: ${error.message || error}`;
+    if (meta) meta.textContent = "Consulta fallida";
+    state.historyRows = [];
+    renderHistoryRows([]);
+  } finally {
+    if (applyButton) applyButton.disabled = false;
   }
 }
 
@@ -1914,6 +2155,49 @@ function bindEvents() {
     window.refreshAfluencia();
   });
   $("storeFilter")?.addEventListener("change", () => window.refreshAfluencia());
+  $("historyRegion")?.addEventListener("change", () => {
+    populateHistoryStoreFilter();
+  });
+  $("historyApplyBtn")?.addEventListener("click", loadHistoryModule);
+  $("historyRefreshBtn")?.addEventListener("click", loadHistoryModule);
+  $("historyExportBtn")?.addEventListener("click", () => {
+    if (!state.historyRows.length) {
+      return showToast("No hay registros filtrados para exportar.");
+    }
+
+    const columns = [
+      ["Fecha", (row) => row.date],
+      ["Módulo", (row) => row.module],
+      ["Código", (row) => row.code],
+      ["Región", (row) => row.region],
+      ["Tienda", (row) => row.store],
+      ["Estado", (row) => row.status],
+      ["Litros disponibles", (row) => row.liters],
+      ["Detalle", (row) => row.detail],
+    ];
+    const csvCell = (value) => {
+      let text = String(value ?? "");
+      if (/^\s*[=+\-@]/.test(text)) text = `'${text}`;
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+    const csv = [
+      columns.map(([label]) => csvCell(label)).join(";"),
+      ...state.historyRows.map((row) =>
+        columns.map(([, getValue]) => csvCell(getValue(row))).join(";")
+      ),
+    ].join("\r\n");
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const from = $("historyDateFrom")?.value || "inicio";
+    const to = $("historyDateTo")?.value || "hoy";
+    link.href = url;
+    link.download = `historial-rio-${from}-${to}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
   document.querySelectorAll(".group-tab[data-group]").forEach((button) => {
     button.addEventListener("click", () => {
       state.afluenciaGroup = button.dataset.group;
