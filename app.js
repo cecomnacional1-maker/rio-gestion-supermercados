@@ -49,6 +49,32 @@ const FORMAT_META = {
 
 const $ = (id) => document.getElementById(id);
 
+function getActorName() {
+  return (
+    state.profile?.full_name ||
+    state.profile?.username ||
+    state.user?.email ||
+    "Usuario"
+  );
+}
+
+function updateLiveClock() {
+  const el = $("liveClock");
+  if (!el) return;
+  const now = new Date();
+  const fecha = now.toLocaleDateString("es-VE", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+  const hora = now.toLocaleTimeString("es-VE", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  el.textContent = `${fecha} · ${hora}`;
+}
+
 function showToast(msg) {
   const el = $("toast");
   if (!el) return;
@@ -534,7 +560,7 @@ function bindEvents() {
   $("alarmTriggerBtn")?.addEventListener("click", async () => {
     const { error } = await sb.from("alert_triggers").insert({
       title: "Alerta semanal de gasoil",
-      message: `Disparada por ${state.profile.full_name || state.profile.username}. Reportar nivel disponible.`,
+      message: `Disparada por ${getActorName()}. Reportar nivel disponible.`,
       created_by: state.profile.id,
     });
     if (error) return showToast("Error al disparar alarma: " + error.message);
@@ -914,7 +940,7 @@ function bindEvents() {
         const regionId = regionRaw !== "" && regionRaw !== undefined ? Number(regionRaw) : null;
         const fields = parseSchema(tpl.schema_json);
         const fd = new FormData(form);
-        const answers = {};
+        const answers = { registrado_por: getActorName() };
 
         fields.forEach((f) => {
           const raw = fd.get(f.key);
@@ -1009,7 +1035,7 @@ function bindEvents() {
     const tbody = document.getElementById("arqueosHistoryTable");
     const pendingSel = document.getElementById("arqPendingSelect");
     if (!tplId) {
-      if (tbody) tbody.innerHTML = '<tr><td colspan="5">No se encontró la plantilla ARQ-PMV.</td></tr>';
+      if (tbody) tbody.innerHTML = '<tr><td colspan="6">No se encontró la plantilla ARQ-PMV.</td></tr>';
       return;
     }
 
@@ -1046,6 +1072,7 @@ function bindEvents() {
               const a = v.answers_json || {};
               const num = a.arqueo_num || a.ref || "—";
               const fin = a.close_usd !== undefined ? fmt(a.close_usd, a.close_bs) : "—";
+              const actor = a.conciliado_por || a.recibido_por || "—";
               const badge =
                 v.status === "cuadrado" ? "Conciliado" : v.status === "descuadre" ? "Descuadre" : "Pendiente visual";
               const cls = v.status === "cuadrado" ? "success" : "";
@@ -1054,11 +1081,12 @@ function bindEvents() {
               <td>${storeName(v.store_id)}</td>
               <td>${fmt(a.init_usd, a.init_bs)}</td>
               <td>${fin}</td>
+              <td><small>${actor}</small></td>
               <td><span class="status-tag ${cls}">${badge}</span></td>
             </tr>`;
             })
             .join("")
-        : '<tr><td colspan="5">Sin arqueos registrados aún.</td></tr>';
+        : '<tr><td colspan="6">Sin arqueos registrados aún.</td></tr>';
     }
   }
 
@@ -1086,7 +1114,7 @@ function bindEvents() {
         return updateDiffPreview();
       }
       const a = row.answers_json || {};
-      if (box) box.textContent = `N° ${a.arqueo_num || "—"} · Recibido: ${fmt(a.init_usd, a.init_bs)} · Caja: ${a.cajero || "—"}`;
+      if (box) box.textContent = `N° ${a.arqueo_num || "—"} · Recibido: ${fmt(a.init_usd, a.init_bs)} · Por: ${a.recibido_por || "—"}`;
       document.getElementById("arqCloseUsd").value = a.init_usd ?? 0;
       document.getElementById("arqCloseBs").value = a.init_bs ?? 0;
       updateDiffPreview();
@@ -1107,8 +1135,7 @@ function bindEvents() {
         ref: document.getElementById("arqRef").value.trim(),
         init_usd: Number(document.getElementById("arqInitUsd").value || 0),
         init_bs: Number(document.getElementById("arqInitBs").value || 0),
-        cajero: document.getElementById("arqCajero").value.trim(),
-        supervisor: document.getElementById("arqSupervisor").value.trim(),
+        recibido_por: getActorName(),
         obs_open: document.getElementById("arqObsOpen").value.trim(),
         open_at: new Date().toISOString(),
       };
@@ -1145,7 +1172,7 @@ function bindEvents() {
         close_bs: closeBs,
         diff_usd: diffUsd,
         diff_bs: diffBs,
-        verificado_por: document.getElementById("arqVerificadoPor").value.trim(),
+        conciliado_por: getActorName(),
         obs_close: document.getElementById("arqObsClose").value.trim(),
         close_at: new Date().toISOString(),
       };
@@ -1176,7 +1203,7 @@ function bindEvents() {
   document.addEventListener("DOMContentLoaded", bindArqueos);
 })();
 
-/* === MÓDULO CONTROL DE VALIJAS (2 PASOS: RETIRO + ENTREGA) === */
+/* === MÓDULO CONTROL DE VALIJAS (2 PASOS: RETIRO CON SUPERVISOR DE USUARIOS + ENTREGA) === */
 (() => {
   let valijasCache = [];
   let valTemplateId = null;
@@ -1188,6 +1215,39 @@ function bindEvents() {
     const { data } = await sb.from("form_templates").select("id").eq("code", "VAL-CTL").maybeSingle();
     valTemplateId = data?.id || null;
     return valTemplateId;
+  }
+
+  async function ensureSupervisorProfiles() {
+    if (Array.isArray(state.profiles) && state.profiles.length) return state.profiles;
+    const { data } = await sb
+      .from("profiles")
+      .select("id, username, full_name, role, store_id, active")
+      .eq("active", true);
+    state.profiles = data || [];
+    return state.profiles;
+  }
+
+  async function fillValSupervisors() {
+    const sel = document.getElementById("valSupervisorSelect");
+    if (!sel) return;
+    const allProfiles = await ensureSupervisorProfiles();
+    const storeId = Number(document.getElementById("valStore")?.value || 0);
+
+    let candidates = allProfiles.filter((p) => p.active !== false && p.role === "supervisor");
+    if (storeId) {
+      const sameStore = candidates.filter((p) => Number(p.store_id) === storeId);
+      if (sameStore.length) candidates = sameStore;
+    }
+    if (!candidates.length && state.profile) {
+      candidates = [state.profile];
+    }
+
+    sel.innerHTML = candidates
+      .map((p) => {
+        const label = p.full_name || p.username || "Supervisor";
+        return `<option value="${p.id}" data-name="${label}">${label}</option>`;
+      })
+      .join("");
   }
 
   function fillValStores() {
@@ -1220,7 +1280,7 @@ function bindEvents() {
     const tbody = document.getElementById("valijasHistoryTable");
     const pendingSel = document.getElementById("valPendingSelect");
     if (!tplId) {
-      if (tbody) tbody.innerHTML = '<tr><td colspan="5">No se encontró la plantilla VAL-CTL.</td></tr>';
+      if (tbody) tbody.innerHTML = '<tr><td colspan="6">No se encontró la plantilla VAL-CTL.</td></tr>';
       return;
     }
 
@@ -1255,6 +1315,8 @@ function bindEvents() {
             .map((v) => {
               const a = v.answers_json || {};
               const ent = a.entrega_usd !== undefined ? fmt(a.entrega_usd, a.entrega_bs) : "—";
+              const sup = a.supervisor_entrega || "—";
+              const actor = a.recibido_por || a.retirado_por || "—";
               const badge = v.status === "cuadrada" ? "Cuadrada" : v.status === "descuadre" ? "Descuadre" : "En tránsito";
               const cls = v.status === "cuadrada" ? "success" : "";
               return `<tr>
@@ -1262,11 +1324,12 @@ function bindEvents() {
               <td>${storeName(v.store_id)}</td>
               <td>${fmt(a.retiro_usd, a.retiro_bs)}</td>
               <td>${ent}</td>
+              <td><small>Sup: ${sup}<br>Reg: ${actor}</small></td>
               <td><span class="status-tag ${cls}">${badge}</span></td>
             </tr>`;
             })
             .join("")
-        : '<tr><td colspan="5">Sin valijas registradas aún.</td></tr>';
+        : '<tr><td colspan="6">Sin valijas registradas aún.</td></tr>';
     }
   }
 
@@ -1281,8 +1344,11 @@ function bindEvents() {
       });
     });
 
-    document.getElementById("refreshValijasBtn")?.addEventListener("click", () => {
+    document.getElementById("valStore")?.addEventListener("change", fillValSupervisors);
+
+    document.getElementById("refreshValijasBtn")?.addEventListener("click", async () => {
       fillValStores();
+      await fillValSupervisors();
       loadValijas();
     });
 
@@ -1294,7 +1360,9 @@ function bindEvents() {
         return updateDiffPreview();
       }
       const a = row.answers_json || {};
-      if (box) box.textContent = `Retirado: ${fmt(a.retiro_usd, a.retiro_bs)} · Retiró: ${a.retira_por || "—"}`;
+      if (box) {
+        box.textContent = `Retirado: ${fmt(a.retiro_usd, a.retiro_bs)} · Supervisor: ${a.supervisor_entrega || "—"} · Reg: ${a.retirado_por || "—"}`;
+      }
       document.getElementById("valEntregaUsd").value = a.retiro_usd ?? 0;
       document.getElementById("valEntregaBs").value = a.retiro_bs ?? 0;
       updateDiffPreview();
@@ -1307,14 +1375,18 @@ function bindEvents() {
       e.preventDefault();
       const tplId = await ensureValTemplate();
       const sel = document.getElementById("valStore");
+      const supSel = document.getElementById("valSupervisorSelect");
       const store_id = Number(sel.value);
       const region_id = Number(sel.selectedOptions[0]?.dataset.region) || null;
+      const supervisorEntrega = supSel?.selectedOptions[0]?.dataset.name || supSel?.selectedOptions[0]?.textContent || getActorName();
+
       const answers_json = {
         precinto: document.getElementById("valPrecinto").value.trim(),
         retiro_usd: Number(document.getElementById("valRetiroUsd").value || 0),
         retiro_bs: Number(document.getElementById("valRetiroBs").value || 0),
-        entrega_por: document.getElementById("valEntregaPor").value.trim(),
-        retira_por: document.getElementById("valRetiraPor").value.trim(),
+        supervisor_entrega: supervisorEntrega,
+        supervisor_entrega_id: supSel?.value || null,
+        retirado_por: getActorName(),
         retiro_obs: document.getElementById("valRetiroObs").value.trim(),
         retiro_at: new Date().toISOString(),
       };
@@ -1328,6 +1400,7 @@ function bindEvents() {
       });
       if (error) return showToast("Error: " + error.message);
       e.target.reset();
+      await fillValSupervisors();
       showToast("Retiro registrado (En tránsito).");
       loadValijas();
     });
@@ -1351,7 +1424,7 @@ function bindEvents() {
         entrega_bs: entBs,
         diff_usd: diffUsd,
         diff_bs: diffBs,
-        recibe_por: document.getElementById("valRecibePor").value.trim(),
+        recibido_por: getActorName(),
         entrega_obs: document.getElementById("valEntregaObs").value.trim(),
         entrega_at: new Date().toISOString(),
       };
@@ -1368,14 +1441,16 @@ function bindEvents() {
       loadValijas();
     });
 
-    document.querySelector('.nav-link[data-page="valijas"]')?.addEventListener("click", () => {
+    document.querySelector('.nav-link[data-page="valijas"]')?.addEventListener("click", async () => {
       fillValStores();
+      await fillValSupervisors();
       loadValijas();
     });
   }
 
   window.refreshValijasModule = async () => {
     fillValStores();
+    await fillValSupervisors();
     await loadValijas();
   };
 
@@ -1413,7 +1488,7 @@ function bindEvents() {
         const cls = r.status === "sin_novedad" ? "success" : "";
         return `<tr>
           <td><strong>${storeName(r.store_id)}</strong></td>
-          <td>${r.guard}</td>
+          <td><small>${r.actor}</small></td>
           <td><span class="status-tag ${cls}">${badge}</span></td>
           <td>${thumbs || `${r.count} foto(s)`}</td>
         </tr>`;
@@ -1449,7 +1524,7 @@ function bindEvents() {
       if (!pendingFiles.length) return showToast("Selecciona al menos una foto externa.");
 
       const store_id = document.getElementById("rondaStore").value;
-      const guard = document.getElementById("rondaGuard").value.trim();
+      const actor = getActorName();
       const status = document.getElementById("rondaStatus").value;
       const notes = document.getElementById("rondaNotes").value.trim();
       const urls = [];
@@ -1469,7 +1544,7 @@ function bindEvents() {
 
       localRondas.unshift({
         store_id,
-        guard,
+        actor,
         status,
         notes,
         count: pendingFiles.length,
@@ -1507,6 +1582,8 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 document.addEventListener("DOMContentLoaded", async () => {
+  updateLiveClock();
+  setInterval(updateLiveClock, 1000);
   bindEvents();
   const { data } = await sb.auth.getSession();
   await bootstrapSession(data.session);
