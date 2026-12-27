@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=20" />
+    <link rel="stylesheet" href="./styles.css?v=21" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -90,10 +90,11 @@
             <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
             <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Ronda perimetral</button>
 
-            <div class="sidebar-group-label">Formatos activos (5)</div>
+            <div class="sidebar-group-label">Formatos activos (6)</div>
             <button class="nav-link" data-page="registros" data-template="CLI-CNT"><span class="nav-icon">＋</span> Conteo de clientes</button>
             <button class="nav-link" data-page="registros" data-template="HUR-REG"><span class="nav-icon">!</span> Control de hurtos</button>
             <button class="nav-link" data-page="registros" data-template="CON-REG"><span class="nav-icon">◫</span> Consumos</button>
+            <button class="nav-link" data-page="registros" data-template="REC-FIN"><span class="nav-icon">$</span> Recuperación (Control final)</button>
             <button class="nav-link" data-page="arqueos"><span class="nav-icon">⇄</span> Arqueos y Pago Móvil</button>
             <button class="nav-link" data-page="valijas"><span class="nav-icon">▣</span> Control de valijas</button>
 
@@ -134,7 +135,7 @@
               <article class="metric-card"><div class="metric-top"><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="dashCoverage" class="metric-value">—</strong><small id="dashPending">Tiendas con conteo reportado</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">⇄</span><span class="metric-label">ARQUEOS EN VISUAL</span></div><strong id="dashArqOpen" class="metric-value">—</strong><small id="dashArqStatus">Pendientes por conciliar</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">ÚLTIMO ARQUEO</span></div><strong id="dashArqLastStore" class="metric-value">—</strong><small>Tienda más reciente</small></article>
-              <article class="metric-card recovery-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MONTO RECUPERADO</span></div><strong id="dashRecovered" class="metric-value">—</strong><small id="dashRecoveryPeriod">Recuperaciones en el período</small></article>
+              <article class="metric-card recovery-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MONTO RECUPERADO</span></div><strong id="dashRecovered" class="metric-value">—</strong><small id="dashRecoveryPeriod">Control final en el período</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">CASOS DE HURTO</span></div><strong id="dashTheftCases" class="metric-value">—</strong><small id="dashTheftPeriod">Casos detectados en el período</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon amber">★</span><span class="metric-label">MÁS HURTOS DETECTADOS</span></div><strong id="dashTopTheftStore" class="metric-value">—</strong><small id="dashTopTheftCount">Tienda con más casos en el período</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MAYOR MONTO RECUPERADO</span></div><strong id="dashTopRecoveryStore" class="metric-value">—</strong><small id="dashTopRecoveryAmount">Tienda con más recuperaciones en el período</small></article>
@@ -162,10 +163,11 @@
               <div><p class="eyebrow" id="activeTemplateEyebrow">FORMULARIOS OPERATIVOS · SUPABASE</p><h1 id="activeTemplateTitle">Conteo de Clientes (Afluencia)</h1><p class="subtitle" id="activeTemplateMeta">Código: CLI-CNT · Categoría: Operaciones</p></div>
               <button class="button button-soft" id="refreshTemplatesBtn" type="button">Actualizar</button>
             </div>
-            <div class="format-pills" id="formatSelectorPills" style="display:none">
+            <div class="format-pills" id="formatSelectorPills">
               <button class="format-pill active" data-code="CLI-CNT" type="button">Conteo clientes</button>
               <button class="format-pill" data-code="HUR-REG" type="button">Hurtos</button>
               <button class="format-pill" data-code="CON-REG" type="button">Consumos</button>
+              <button class="format-pill" data-code="REC-FIN" type="button">Recuperación (Control final)</button>
             </div>
             <div class="formats-grid">
               <article class="panel">
@@ -512,6 +514,6 @@
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=20"></script>
+    <script src="./app.js?v=21"></script>
   </body>
 </html>
