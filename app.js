@@ -52,12 +52,6 @@ const FORMAT_META = {
     subtitle: "Control de consumos internos y externos.",
     summaryTitle: "Últimos consumos por tienda",
   },
-  "REC-FIN": {
-    eyebrow: "CONTROL FINAL · RECUPERACIONES",
-    title: "Recuperación en control final",
-    subtitle: "Registro de montos recuperados ($ / Bs) y cierre de control final por tienda.",
-    summaryTitle: "Últimas recuperaciones por tienda",
-  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -212,6 +206,9 @@ function switchPage(pageId, templateCode = "") {
   if (pageId === "horarios") {
     loadScheduleModule();
   }
+  if (pageId === "control-final") {
+    loadControlFinalModule();
+  }
   if (pageId === "valijas" && typeof window.refreshValijasModule === "function") {
     window.refreshValijasModule();
   }
@@ -315,7 +312,7 @@ function populateSelects() {
     if (el) el.innerHTML = storeOptionsAll;
   });
 
-  ["fuelStore", "staffStoreSelect", "newStore"].forEach((id) => {
+  ["fuelStore", "staffStoreSelect", "cfStore", "newStore"].forEach((id) => {
     const el = $(id);
     if (el) el.innerHTML = storeOptionsReq;
   });
@@ -661,6 +658,72 @@ async function loadFuelLogs() {
     .join("");
 }
 
+async function loadControlFinalModule() {
+  const tbody = $("controlFinalTable");
+  if (!tbody) return;
+
+  const { data: tpl } = await sb
+    .from("form_templates")
+    .select("id")
+    .eq("code", "REC-FIN")
+    .maybeSingle();
+
+  if (!tpl?.id) {
+    tbody.innerHTML = '<tr><td colspan="5">Crea la plantilla REC-FIN en form_templates.</td></tr>';
+    return;
+  }
+
+  const visibleIds = new Set((state.visibleStores || state.stores || []).map((s) => Number(s.id)));
+  const storeMap = new Map((state.stores || []).map((s) => [Number(s.id), s.name]));
+
+  const { data: rows, error } = await sb
+    .from("form_submissions")
+    .select("store_id, answers_json, created_at")
+    .eq("template_id", tpl.id)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="5">Error: ${error.message}</td></tr>`;
+    return;
+  }
+
+  const filtered = (rows || []).filter((r) => visibleIds.has(Number(r.store_id)));
+  let totalUsd = 0;
+  let totalBs = 0;
+  let totalCases = 0;
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="5">Sin registros de control final aún.</td></tr>';
+  } else {
+    tbody.innerHTML = filtered
+      .slice(0, 30)
+      .map((r) => {
+        const a = r.answers_json || {};
+        const usd = Number(a.monto_recuperado_usd ?? a.recuperacion_usd ?? a.monto ?? 0) || 0;
+        const bs = Number(a.monto_recuperado_bs ?? a.recuperacion_bs ?? 0) || 0;
+        const cases = Number(a.casos_recuperados ?? 1) || 0;
+        totalUsd += usd;
+        totalBs += bs;
+        totalCases += cases;
+
+        return `
+          <tr>
+            <td><strong>${storeMap.get(Number(r.store_id)) || `Tienda ${r.store_id}`}</strong></td>
+            <td>${a.tipo_cierre || "Cierre final"}</td>
+            <td>$${formatNum(usd)}</td>
+            <td>${formatNum(bs)} Bs</td>
+            <td>${formatNum(cases)}</td>
+          </tr>`;
+      })
+      .join("");
+  }
+
+  if ($("cfTotalUsd")) $("cfTotalUsd").textContent = `$${formatNum(totalUsd)}`;
+  if ($("cfTotalBs")) $("cfTotalBs").textContent = `${formatNum(totalBs)} Bs`;
+  if ($("cfTotalCases")) $("cfTotalCases").textContent = formatNum(totalCases);
+}
+
 function subscribeAlarms() {
   if (state.alarmChannel) sb.removeChannel(state.alarmChannel);
   state.alarmChannel = sb
@@ -850,7 +913,13 @@ async function bootstrapSession(session) {
     $("authOverlay")?.classList.add("hidden");
     applyRolePermissions();
     await loadCatalogs();
-    await Promise.all([loadUsers(), loadFuelLogs(), loadScheduleModule(), window.refreshDashboardIndicators()]);
+    await Promise.all([
+      loadUsers(),
+      loadFuelLogs(),
+      loadScheduleModule(),
+      loadControlFinalModule(),
+      window.refreshDashboardIndicators(),
+    ]);
     subscribeAlarms();
 
     if (typeof window.initDynamicFormatsModule === "function") {
@@ -957,6 +1026,53 @@ function bindEvents() {
     loadFuelLogs();
   });
 
+  $("refreshControlFinalBtn")?.addEventListener("click", loadControlFinalModule);
+  $("controlFinalForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const storeId = Number($("cfStore")?.value || 0);
+    if (!storeId) return showToast("Selecciona una tienda.");
+
+    const { data: tpl, error: tplErr } = await sb
+      .from("form_templates")
+      .select("id")
+      .eq("code", "REC-FIN")
+      .maybeSingle();
+
+    if (tplErr || !tpl?.id) {
+      return showToast("No se encontró la plantilla REC-FIN en Supabase.");
+    }
+
+    const answers = {
+      fecha: $("cfDate")?.value || todayISO(),
+      tipo_cierre: $("cfCloseType")?.value || "Cierre de jornada",
+      monto_recuperado_usd: Number($("cfUsd")?.value || 0),
+      monto_recuperado_bs: Number($("cfBs")?.value || 0),
+      casos_recuperados: Number($("cfCases")?.value || 0),
+      observacion: $("cfNotes")?.value?.trim() || "",
+    };
+
+    const { error } = await sb.from("form_submissions").insert({
+      template_id: tpl.id,
+      store_id: storeId,
+      submitted_by: state.profile?.id || state.user?.id || null,
+      status: "enviado",
+      answers_json: answers,
+    });
+
+    if (error) return showToast("Error guardando control final: " + error.message);
+
+    showToast("Control final guardado.");
+    $("controlFinalForm").reset();
+    if ($("cfDate")) $("cfDate").value = todayISO();
+    if ($("cfUsd")) $("cfUsd").value = "0";
+    if ($("cfBs")) $("cfBs").value = "0";
+    if ($("cfCases")) $("cfCases").value = "1";
+    await loadControlFinalModule();
+    if (typeof window.refreshDashboardIndicators === "function") {
+      await window.refreshDashboardIndicators();
+    }
+  });
+
   $("createUserForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const payload = {
@@ -1026,11 +1142,12 @@ function bindEvents() {
 
   if ($("dashboardDate")) $("dashboardDate").value = todayISO();
   if ($("scheduleViewDate")) $("scheduleViewDate").value = todayISO();
+  if ($("cfDate")) $("cfDate").value = todayISO();
 }
 
 /* === MÓDULO DINÁMICO: FORMATOS OPERATIVOS (SUPABASE) === */
 (() => {
-  const TARGET_CODES = ["CLI-CNT", "HUR-REG", "CON-REG", "REC-FIN"];
+  const TARGET_CODES = ["CLI-CNT", "HUR-REG", "CON-REG"];
   let templatesCache = [];
   let activeCode = "CLI-CNT";
   let storesCache = [];
@@ -1284,29 +1401,11 @@ function bindEvents() {
   }
 
   function bindDynamicEvents() {
-    document.querySelectorAll("#formatSelectorPills .format-pill").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const code = btn.dataset.code;
-        if (!code) return;
-        activeCode = code;
-        document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => {
-          b.classList.toggle("active", b.dataset.code === code);
-        });
-        const tpl = templatesCache.find((t) => t.code === code);
-        if (tpl) renderFields(tpl);
-        setActiveNav("registros", activeCode);
-        await loadClientCountsByStore();
-      });
-    });
-
     document.querySelectorAll('.nav-link[data-page="registros"][data-template]').forEach((btn) => {
       btn.addEventListener("click", async () => {
         const code = btn.dataset.template;
         if (!code) return;
         activeCode = code;
-        document.querySelectorAll("#formatSelectorPills .format-pill").forEach((b) => {
-          b.classList.toggle("active", b.dataset.code === code);
-        });
         const tpl = templatesCache.find((t) => t.code === code);
         if (tpl) renderFields(tpl);
         setActiveNav("registros", activeCode);
