@@ -418,6 +418,12 @@ function canEditSchedule() {
 function applyRolePermissions() {
   const role = state.profile.role;
   document.documentElement.dataset.role = role;
+  const usesVioletAdminTheme = role === "admin" && state.profile.ui_theme === "admin-violet";
+  if (usesVioletAdminTheme) {
+    document.documentElement.dataset.theme = "admin-violet";
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
   const themeColor = getComputedStyle(document.documentElement)
     .getPropertyValue("--deep")
     .trim();
@@ -587,7 +593,7 @@ function populateSelects() {
   const newRole = $("newRole");
   if (newRole) {
     let roles = [];
-    if (state.profile.role === "admin") roles = ["cecom", "coordinator", "supervisor", "operator"];
+    if (state.profile.role === "admin") roles = ["admin", "cecom", "coordinator", "supervisor", "operator"];
     else if (state.profile.role === "coordinator") roles = ["supervisor", "operator"];
     else if (state.profile.role === "supervisor") roles = ["operator"];
     newRole.innerHTML = roles.map((r) => `<option value="${r}">${ROLE_LABELS[r]}</option>`).join("");
