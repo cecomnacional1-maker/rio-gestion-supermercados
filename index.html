@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=9" />
+    <link rel="stylesheet" href="./styles.css?v=10" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -151,7 +151,7 @@
 
           <section class="page" id="page-registros">
             <div class="page-heading">
-              <div><p class="eyebrow">FORMULARIOS DINÁMICOS · SUPABASE</p><h1>Formatos y registros</h1><p class="subtitle">Llena los 6 formatos operativos activos (solo cierre tardío 00:00 opcional en conteo de clientes; sin muelle).</p></div>
+              <div><p class="eyebrow">FORMULARIOS DINÁMICOS · SUPABASE</p><h1>Formatos operativos</h1><p class="subtitle">Cortes en horario militar: 12:00, 15:00, 18:00 y 22:00 obligatorios; 00:00 opcional (0 si no aplica).</p></div>
               <button class="button button-soft" id="refreshTemplatesBtn" type="button">Actualizar plantillas</button>
             </div>
             <div class="format-pills" id="formatSelectorPills">
@@ -392,6 +392,6 @@
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=9"></script>
+    <script src="./app.js?v=10"></script>
   </body>
 </html>
