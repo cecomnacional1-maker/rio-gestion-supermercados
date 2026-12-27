@@ -349,10 +349,17 @@ async function loadUsers() {
     btn.addEventListener("click", async () => {
       const target_user_id = btn.getAttribute("data-toggle-user");
       const active = btn.getAttribute("data-active") === "1";
-      const { error: fnErr } = await sb.functions.invoke("manage-users", {
+      const { data: refreshed, error: authErr } = await sb.auth.refreshSession();
+      const accessToken = refreshed?.session?.access_token;
+      if (authErr || !accessToken) {
+        return showToast("Sesión expirada. Vuelve a iniciar sesión.");
+      }
+
+      const { data: fnData, error: fnErr } = await sb.functions.invoke("manage-users", {
         body: { action: "toggle_active", target_user_id, active },
+        headers: { Authorization: `Bearer ${accessToken}` },
       });
-      if (fnErr) return showToast("Error: " + fnErr.message);
+      if (fnErr || fnData?.error) return showToast("Error: " + (fnData?.error || fnErr?.message));
       showToast(active ? "Usuario reactivado" : "Usuario bloqueado");
       loadUsers();
     });
@@ -607,6 +614,12 @@ function bindEvents() {
 
   $("createUserForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const { data: refreshed, error: authErr } = await sb.auth.refreshSession();
+    const accessToken = refreshed?.session?.access_token;
+    if (authErr || !accessToken) {
+      return showToast("Sesión expirada. Vuelve a iniciar sesión.");
+    }
+
     const payload = {
       action: "create",
       username: $("newUsername").value.trim(),
@@ -617,7 +630,10 @@ function bindEvents() {
       store_id: $("newStore").value ? Number($("newStore").value) : null,
     };
 
-    const { data, error } = await sb.functions.invoke("manage-users", { body: payload });
+    const { data, error } = await sb.functions.invoke("manage-users", {
+      body: payload,
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
     if (error || data?.error) {
       return showToast("Error: " + (data?.error || error?.message));
     }
