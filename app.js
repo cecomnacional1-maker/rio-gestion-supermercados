@@ -21,6 +21,8 @@ const state = {
   audioCtx: null,
   alarmInterval: null,
   alarmChannel: null,
+  afluenciaGroup: "day",
+  afluenciaCsvRows: [],
 };
 
 const ROLE_LABELS = {
@@ -181,6 +183,147 @@ function formatNum(n) {
   return new Intl.NumberFormat("es-VE").format(Number(n || 0));
 }
 
+function getClientCountCuts(answers = {}) {
+  const values = Object.entries(answers)
+    .filter(([key, value]) => {
+      const normalizedKey = key.toLowerCase();
+      return (
+        (typeof value === "number" ||
+          (value !== "" && !Number.isNaN(Number(value)))) &&
+        !normalizedKey.includes("obs") &&
+        !normalizedKey.includes("operador")
+      );
+    })
+    .map(([, value]) => Number(value || 0));
+
+  const cuts = values.slice(0, 5);
+  while (cuts.length < 5) cuts.push(0);
+  return {
+    c12: cuts[0],
+    c15: cuts[1],
+    c18: cuts[2],
+    c22: cuts[3],
+    c00: cuts[4],
+    total: cuts.reduce((sum, value) => sum + value, 0),
+  };
+}
+
+function renderTrendChart(svgId, labelsId, yAxisId, points, height = 205) {
+  const svg = $(svgId);
+  const labels = $(labelsId);
+  const yAxis = yAxisId ? $(yAxisId) : null;
+  if (!svg || !labels) return;
+
+  const values = points.map((point) => Math.max(0, Number(point.value) || 0));
+  const maxValue = Math.max(...values, 1);
+  const chartWidth = 640;
+  const chartHeight = height;
+  const top = 12;
+  const bottom = chartHeight - 18;
+  const coordinates = values.map((value, index) => ({
+    x: values.length > 1 ? (index / (values.length - 1)) * chartWidth : chartWidth / 2,
+    y: bottom - (value / maxValue) * (bottom - top),
+  }));
+
+  if (!points.length) {
+    svg.innerHTML = `<text x="320" y="${Math.round(chartHeight / 2)}" text-anchor="middle" fill="#8999a0" font-size="12">Sin datos para los filtros seleccionados</text>`;
+  } else {
+    const path = coordinates.map((point) => `${point.x},${point.y}`).join(" ");
+    svg.innerHTML =
+      `<line x1="0" y1="${bottom}" x2="${chartWidth}" y2="${bottom}" stroke="#e6eeec" />` +
+      `<polyline points="${path}" fill="none" stroke="#39a978" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` +
+      coordinates
+        .map((point) => `<circle cx="${point.x}" cy="${point.y}" r="4" fill="#176b66" />`)
+        .join("");
+  }
+
+  const visibleLabelIndexes = new Set(
+    points.length <= 7
+      ? points.map((_, index) => index)
+      : Array.from({ length: 7 }, (_, index) =>
+          Math.round((index * (points.length - 1)) / 6)
+        )
+  );
+  labels.replaceChildren(
+    ...points
+      .filter((_, index) => visibleLabelIndexes.has(index))
+      .map((point) => {
+        const label = document.createElement("span");
+        label.textContent = point.label;
+        return label;
+      })
+  );
+
+  if (yAxis) {
+    yAxis.replaceChildren(
+      ...[maxValue, Math.round(maxValue / 2), 0].map((value) => {
+        const label = document.createElement("span");
+        label.textContent = formatNum(value);
+        return label;
+      })
+    );
+  }
+}
+
+async function loadClientCountRows(fromDate, toDate) {
+  const { data: template, error: templateError } = await sb
+    .from("form_templates")
+    .select("id")
+    .eq("code", "CLI-CNT")
+    .maybeSingle();
+  if (templateError) throw templateError;
+  if (!template?.id) return [];
+
+  const from = fromDate ? new Date(`${fromDate}T00:00:00`).toISOString() : null;
+  const through = toDate ? new Date(`${toDate}T23:59:59.999`).toISOString() : null;
+  const pageSize = 1000;
+  const rows = [];
+  for (let offset = 0; ; offset += pageSize) {
+    let query = sb
+      .from("form_submissions")
+      .select("store_id, answers_json, submitted_at")
+      .eq("template_id", template.id)
+      .order("submitted_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (from) query = query.gte("submitted_at", from);
+    if (through) query = query.lte("submitted_at", through);
+
+    const { data, error } = await query;
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return rows;
+}
+
+function getGroupedClientCounts(rows, group) {
+  const totals = new Map();
+  for (const row of rows) {
+    const date = new Date(row.submitted_at);
+    if (Number.isNaN(date.getTime())) continue;
+    let key;
+    let label;
+    if (group === "month") {
+      key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      label = date.toLocaleDateString("es-VE", { month: "short", year: "2-digit" });
+    } else if (group === "week") {
+      const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+      monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+      key = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
+      label = monday.toLocaleDateString("es-VE", { day: "2-digit", month: "2-digit" });
+    } else {
+      key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+      label = date.toLocaleDateString("es-VE", { day: "2-digit", month: "2-digit" });
+    }
+    const entry = totals.get(key) || { label, value: 0 };
+    entry.value += getClientCountCuts(row.answers_json || {}).total;
+    totals.set(key, entry);
+  }
+  return Array.from(totals.entries())
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([, value]) => value);
+}
+
 function playBeep() {
   try {
     if (!state.audioCtx) {
@@ -308,6 +451,10 @@ function applyRolePermissions() {
     triggerBtn.style.display = ["admin", "cecom"].includes(role) ? "" : "none";
   }
 
+  const canAdminister = role === "admin";
+  if ($("editUserCard")) $("editUserCard").style.display = canAdminister ? "" : "none";
+  if ($("storeAdminCard")) $("storeAdminCard").style.display = canAdminister ? "" : "none";
+
   const isMonday = new Date().getDay() === 1;
   if (isMonday && ["admin", "cecom", "operator", "supervisor", "coordinator"].includes(role)) {
     $("alarmBanner")?.classList.add("show");
@@ -401,9 +548,9 @@ function populateSelects() {
     }
   });
 
-  const storeOptionsReq = state.visibleStores
-    .map((s) => `<option value="${s.id}">${s.name}</option>`)
-    .join("");
+  const storeOptionsReq =
+    `<option value="">Selecciona una tienda...</option>` +
+    state.visibleStores.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
 
   populateStoreFilter("dashboardStore", "dashboardRegion");
   populateStoreFilter("storeFilter", "regionFilter");
@@ -413,6 +560,23 @@ function populateSelects() {
     const el = $(id);
     if (el) el.innerHTML = storeOptionsReq;
   });
+  ["arqStore", "valStore", "rondaStore"].forEach((id) => {
+    const el = $(id);
+    if (el) el.innerHTML = storeOptionsReq;
+  });
+  const storeEditSelect = $("storeEditSelect");
+  if (storeEditSelect) {
+    storeEditSelect.innerHTML = state.visibleStores
+      .map((store) => `<option value="${store.id}">${store.name}</option>`)
+      .join("");
+  }
+
+  const storeRegion = $("storeEditRegion");
+  if (storeRegion) {
+    storeRegion.innerHTML = state.regions
+      .map((region) => `<option value="${region.id}">${region.name}</option>`)
+      .join("");
+  }
 
   const newRole = $("newRole");
   if (newRole) {
@@ -421,9 +585,99 @@ function populateSelects() {
     else if (state.profile.role === "coordinator") roles = ["supervisor", "operator"];
     else if (state.profile.role === "supervisor") roles = ["operator"];
     newRole.innerHTML = roles.map((r) => `<option value="${r}">${ROLE_LABELS[r]}</option>`).join("");
+    updateNewUserLocationFields();
+  }
+  const editRole = $("editUserRole");
+  if (editRole) {
+    editRole.innerHTML = ["cecom", "coordinator", "supervisor", "operator"]
+      .map((role) => `<option value="${role}">${ROLE_LABELS[role]}</option>`)
+      .join("");
   }
 
   updateFuelCapacityDisplay();
+  populateStoreEditor();
+}
+
+function populateStoreEditor() {
+  const select = $("storeEditSelect");
+  const regionSelect = $("storeEditRegion");
+  if (!select || !regionSelect || state.profile?.role !== "admin") return;
+
+  const store = state.visibleStores.find(
+    (item) => String(item.id) === String(select.value)
+  ) || state.visibleStores[0];
+  if (!store) {
+    $("storeEditName").value = "";
+    $("storeEditInternal").value = "";
+    $("storeEditExternal").value = "";
+    return;
+  }
+
+  select.value = String(store.id);
+  $("storeEditName").value = store.name || "";
+  regionSelect.value = String(store.region_id || "");
+  $("storeEditInternal").value = Number(store.internal_tank_l || 0);
+  $("storeEditExternal").value = Number(store.external_tank_l || 0);
+}
+
+function updateNewUserLocationFields() {
+  const role = $("newRole")?.value;
+  const regionField = $("newRegionField");
+  const storeField = $("newStoreField");
+  const regionSelect = $("newRegion");
+  const storeSelect = $("newStore");
+  if (!regionField || !storeField || !regionSelect || !storeSelect) return;
+
+  const needsRegion = role === "coordinator" || role === "supervisor" || role === "operator";
+  const needsStore = role === "supervisor" || role === "operator";
+  regionField.style.display = needsRegion ? "" : "none";
+  storeField.style.display = needsStore ? "" : "none";
+  regionSelect.required = needsRegion;
+  storeSelect.required = needsStore;
+}
+
+function setEditUserLocationOptions(user = null) {
+  const role = $("editUserRole")?.value;
+  const regionField = $("editUserRegionField");
+  const storeField = $("editUserStoreField");
+  const regionSelect = $("editUserRegion");
+  const storeSelect = $("editUserStore");
+  if (!regionField || !storeField || !regionSelect || !storeSelect) return;
+
+  const previousRegionId = regionSelect.value;
+  const previousStoreId = storeSelect.value;
+  const needsRegion = role === "coordinator" || role === "supervisor" || role === "operator";
+  const needsStore = role === "supervisor" || role === "operator";
+  regionField.style.display = needsRegion ? "" : "none";
+  storeField.style.display = needsStore ? "" : "none";
+
+  const regionOptions = state.regions
+    .map((region) => `<option value="${region.id}">${region.name}</option>`)
+    .join("");
+  regionSelect.innerHTML = regionOptions;
+  const selectedRegionId = user?.region_id ?? previousRegionId;
+  if (selectedRegionId) regionSelect.value = String(selectedRegionId);
+
+  const stores = getStoresForRegion(regionSelect.value);
+  storeSelect.innerHTML = stores
+    .map((store) => `<option value="${store.id}">${store.name}</option>`)
+    .join("");
+  const selectedStoreId = user?.store_id ?? previousStoreId;
+  if (selectedStoreId) storeSelect.value = String(selectedStoreId);
+}
+
+function populateEditUserForm(userId = "") {
+  const select = $("editUserSelect");
+  if (!select || state.profile?.role !== "admin") return;
+
+  const user = state.profiles.find((profile) => profile.id === (userId || select.value));
+  if (!user) return;
+
+  select.value = user.id;
+  $("editUserFullName").value = user.full_name || "";
+  $("editUserRole").value = user.role;
+  $("editUserActive").value = String(Boolean(user.active));
+  setEditUserLocationOptions(user);
 }
 
 /* === MÓDULO HORARIOS (CARGOS, TURNOS APERTURA/CIERRE/INTERMEDIO, PERSONAL) === */
@@ -640,12 +894,22 @@ async function loadScheduleModule() {
 
 function getSelectedFuelStore() {
   const storeId = Number($("fuelStore")?.value);
-  return state.visibleStores.find((s) => s.id === storeId) || state.visibleStores[0] || null;
+  return state.visibleStores.find((s) => Number(s.id) === storeId) || null;
 }
 
 function updateFuelCapacityDisplay() {
   const store = getSelectedFuelStore();
-  if (!store) return;
+  if (!store) {
+    if ($("internalCapacity")) $("internalCapacity").textContent = "—";
+    if ($("externalCapacity")) $("externalCapacity").textContent = "—";
+    if ($("totalCapacity")) $("totalCapacity").textContent = "—";
+    if ($("capInternalInput")) $("capInternalInput").value = "";
+    if ($("capExternalInput")) $("capExternalInput").value = "";
+    if ($("fuelPercent")) $("fuelPercent").textContent = "—";
+    if ($("fuelProgress")) $("fuelProgress").style.width = "0%";
+    if ($("fuelStatus")) $("fuelStatus").textContent = "Selecciona una tienda para ver la capacidad.";
+    return;
+  }
   const internal = Number(store.internal_tank_l ?? store.internal_capacity ?? 0);
   const external = Number(store.external_tank_l ?? store.external_capacity ?? 0);
   const total = internal + external;
@@ -688,6 +952,22 @@ async function loadUsers() {
   const tbody = $("usersTable");
   if (!tbody) return;
 
+  if (state.profile.role === "admin") {
+    const editSelect = $("editUserSelect");
+    if (editSelect) {
+      const previouslySelected = editSelect.value;
+      editSelect.replaceChildren(
+        ...state.profiles
+          .filter((user) => user.id !== state.profile.id && user.role !== "admin")
+          .map((user) => new Option(user.username, user.id))
+      );
+      if (state.profiles.some((user) => user.id === previouslySelected)) {
+        editSelect.value = previouslySelected;
+      }
+      populateEditUserForm();
+    }
+  }
+
   tbody.innerHTML = state.profiles
     .map(
       (u) => `
@@ -700,14 +980,24 @@ async function loadUsers() {
           ${
             u.id === state.profile.id
               ? "<small>Tu cuenta</small>"
-              : `<button class="button button-soft" data-toggle-user="${u.id}" data-active="${u.active ? "0" : "1"}">${
-                  u.active ? "Bloquear" : "Activar"
-                }</button>`
+              : u.role === "admin"
+              ? "<small>Cuenta administrativa protegida</small>"
+              : `${state.profile.role === "admin" ? `<button class="button button-soft" data-edit-user="${u.id}" type="button">Editar</button> ` : ""}
+                 <button class="button button-soft" data-toggle-user="${u.id}" data-active="${u.active ? "0" : "1"}" type="button">${
+                   u.active ? "Bloquear" : "Activar"
+                 }</button>`
           }
         </td>
       </tr>`
     )
     .join("");
+
+  tbody.querySelectorAll("[data-edit-user]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      populateEditUserForm(btn.getAttribute("data-edit-user"));
+      $("editUserCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  });
 
   tbody.querySelectorAll("[data-toggle-user]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -775,9 +1065,9 @@ async function loadControlFinalModule() {
 
   const { data: rows, error } = await sb
     .from("form_submissions")
-    .select("store_id, answers_json, created_at")
+    .select("store_id, answers_json, submitted_at")
     .eq("template_id", tpl.id)
-    .order("created_at", { ascending: false })
+    .order("submitted_at", { ascending: false })
     .limit(100);
 
   if (error) {
@@ -839,6 +1129,22 @@ function subscribeAlarms() {
 }
 
 window.refreshDashboardIndicators = async () => {
+  const dashboardEndDate = $("dashboardDate")?.value || todayISO();
+  const dashboardPeriodDays = Math.max(1, Number($("dashboardPeriod")?.value || 7));
+  const dashboardStart = new Date(`${dashboardEndDate}T00:00:00`);
+  dashboardStart.setDate(dashboardStart.getDate() - dashboardPeriodDays + 1);
+  const dashboardStartDate = [
+    dashboardStart.getFullYear(),
+    String(dashboardStart.getMonth() + 1).padStart(2, "0"),
+    String(dashboardStart.getDate()).padStart(2, "0"),
+  ].join("-");
+  const selectedRegionId = $("dashboardRegion")?.value || "";
+  const selectedStoreId = $("dashboardStore")?.value || "";
+  const dashboardStores = getStoresForRegion(selectedRegionId).filter(
+    (store) => !selectedStoreId || String(store.id) === selectedStoreId
+  );
+  const dashboardStoreIds = new Set(dashboardStores.map((store) => Number(store.id)));
+
   const { data: tpls } = await sb
     .from("form_templates")
     .select("id, code")
@@ -848,24 +1154,42 @@ window.refreshDashboardIndicators = async () => {
   const idByCode = Object.fromEntries(tpls.map((t) => [t.code, t.id]));
   const ids = Object.values(idByCode).filter(Boolean);
 
-  const { data: subs } = await sb
-    .from("form_submissions")
-    .select("template_id, store_id, status, answers_json, created_at")
-    .in("template_id", ids)
-    .order("created_at", { ascending: false })
-    .limit(500);
+  let rows = [];
+  if (dashboardStoreIds.size) {
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data: subs, error } = await sb
+        .from("form_submissions")
+        .select("template_id, store_id, status, answers_json, submitted_at")
+        .in("template_id", ids)
+        .in("store_id", Array.from(dashboardStoreIds))
+        .gte("submitted_at", new Date(`${dashboardStartDate}T00:00:00`).toISOString())
+        .lte("submitted_at", new Date(`${dashboardEndDate}T23:59:59.999`).toISOString())
+        .order("submitted_at", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      if (error) {
+        showToast("Error cargando indicadores: " + error.message);
+        return;
+      }
+      rows.push(...(subs || []));
+      if (!subs || subs.length < pageSize) break;
+    }
+  }
 
-  const rows = subs || [];
   const storeMap = new Map((state.stores || []).map((s) => [Number(s.id), s.name]));
-  const visibleIds = new Set((state.visibleStores || state.stores || []).map((s) => Number(s.id)));
+  const visibleIds = dashboardStoreIds;
 
   // 1. Conteo de clientes
   const cliLatest = new Map();
+  const cliLatestRows = new Map();
   rows
     .filter((r) => r.template_id === idByCode["CLI-CNT"] && visibleIds.has(Number(r.store_id)))
     .forEach((r) => {
       const sid = Number(r.store_id);
-      if (!cliLatest.has(sid)) cliLatest.set(sid, r.answers_json || {});
+      if (!cliLatest.has(sid)) {
+        cliLatest.set(sid, r.answers_json || {});
+        cliLatestRows.set(sid, r);
+      }
     });
 
   let totalClientes = 0;
@@ -882,9 +1206,86 @@ window.refreshDashboardIndicators = async () => {
     totalClientes += nums.slice(0, 5).reduce((a, b) => a + b, 0);
   });
 
-  const totalTiendas = state.visibleStores.length;
+  const totalTiendas = dashboardStores.length;
   if ($("dashTotal")) $("dashTotal").textContent = formatNum(totalClientes);
   if ($("dashCoverage")) $("dashCoverage").textContent = `${cliLatest.size} / ${totalTiendas}`;
+  if ($("dashScope")) {
+    const regionName = state.regions.find(
+      (region) => String(region.id) === String(selectedRegionId)
+    )?.name;
+    $("dashScope").textContent = selectedStoreId
+      ? `Tienda seleccionada · ${dashboardPeriodDays} días`
+      : `${regionName || "Todas las regiones disponibles"} · ${totalTiendas} tiendas`;
+  }
+
+  const completeCount = cliLatest.size;
+  if ($("statusComplete")) $("statusComplete").textContent = String(completeCount);
+  if ($("statusPending")) $("statusPending").textContent = String(Math.max(0, totalTiendas - completeCount));
+  if ($("statusDateCaption")) $("statusDateCaption").textContent = `Desde ${dashboardStartDate} hasta ${dashboardEndDate}`;
+  if ($("dailyTableCaption")) $("dailyTableCaption").textContent = `Conteo más reciente por tienda en el período`;
+  if ($("dashEyebrow")) {
+    $("dashEyebrow").textContent = selectedRegionId
+      ? `VISTA ${state.regions.find((region) => String(region.id) === String(selectedRegionId))?.name || "REGIONAL"} · ${totalTiendas} TIENDAS`
+      : `VISTA NACIONAL · ${totalTiendas} TIENDAS`;
+  }
+
+  const dashboardTable = $("dashboardTable");
+  if (dashboardTable) {
+    dashboardTable.innerHTML = dashboardStores
+      .map((store) => {
+        const report = cliLatestRows.get(Number(store.id));
+        const cuts = report ? getClientCountCuts(report.answers_json || {}) : null;
+        const regionName = state.regions.find(
+          (region) => String(region.id) === String(store.region_id)
+        )?.name || "—";
+        return `
+          <tr>
+            <td><strong>${store.name}</strong></td>
+            <td>${regionName}</td>
+            <td>${cuts ? formatNum(cuts.c12) : "—"}</td>
+            <td>${cuts ? formatNum(cuts.c15) : "—"}</td>
+            <td>${cuts ? formatNum(cuts.c18) : "—"}</td>
+            <td>${cuts ? formatNum(cuts.c22) : "—"}</td>
+            <td><strong>${cuts ? formatNum(cuts.total) : "—"}</strong></td>
+            <td><span class="status-tag ${report ? "success" : ""}">${report ? "Reportado" : "Pendiente"}</span></td>
+          </tr>`;
+      })
+      .join("") || '<tr><td colspan="8">No hay tiendas en este filtro.</td></tr>';
+  }
+
+  const cliRows = rows.filter((row) => row.template_id === idByCode["CLI-CNT"]);
+  renderTrendChart(
+    "dashboardChart",
+    "dashboardChartLabels",
+    null,
+    getGroupedClientCounts(cliRows, "day"),
+    205
+  );
+  if ($("dashChartCaption")) {
+    $("dashChartCaption").textContent = selectedStoreId
+      ? "Afluencia diaria de la tienda seleccionada"
+      : "Afluencia diaria en las tiendas filtradas";
+  }
+  const regionCounts = new Map();
+  for (const store of dashboardStores) {
+    const regionId = String(store.region_id);
+    const reportCount = cliLatest.has(Number(store.id)) ? 1 : 0;
+    const item = regionCounts.get(regionId) || { stores: 0, reported: 0 };
+    item.stores += 1;
+    item.reported += reportCount;
+    regionCounts.set(regionId, item);
+  }
+  const regionList = $("statusRegionList");
+  if (regionList) {
+    regionList.innerHTML = Array.from(regionCounts.entries())
+      .map(([regionId, counts]) => {
+        const regionName = state.regions.find(
+          (region) => String(region.id) === regionId
+        )?.name || `Región ${regionId}`;
+        return `<div class="region-row"><span>${regionName}</span><strong>${counts.reported} / ${counts.stores}</strong></div>`;
+      })
+      .join("") || '<small>Sin tiendas en el filtro seleccionado.</small>';
+  }
 
   // 2. Arqueos en visual
   const arqRows = rows.filter((r) => r.template_id === idByCode["ARQ-PMV"]);
@@ -981,6 +1382,138 @@ window.refreshDashboardIndicators = async () => {
   }
 };
 
+window.refreshAfluencia = async () => {
+  const fromDate = $("dateFrom")?.value || "";
+  const toDate = $("dateTo")?.value || todayISO();
+  if (fromDate && fromDate > toDate) {
+    showToast("La fecha inicial no puede ser posterior a la fecha final.");
+    return;
+  }
+
+  const regionId = $("regionFilter")?.value || "";
+  const storeId = $("storeFilter")?.value || "";
+  const selectedStores = getStoresForRegion(regionId).filter(
+    (store) => !storeId || String(store.id) === storeId
+  );
+  const selectedStoreIds = new Set(selectedStores.map((store) => Number(store.id)));
+
+  let reports = [];
+  if (selectedStoreIds.size) {
+    try {
+      reports = await loadClientCountRows(fromDate, toDate);
+    } catch (error) {
+      console.error("Error cargando afluencia:", error);
+      showToast("Error cargando afluencia: " + error.message);
+      return;
+    }
+  }
+  reports = reports.filter((report) => selectedStoreIds.has(Number(report.store_id)));
+
+  const storeMap = new Map(selectedStores.map((store) => [Number(store.id), store.name]));
+  const totalsByStore = new Map();
+  const totalsByDate = new Map();
+  const storesWithReports = new Set();
+  const dailyTotals = new Map();
+  let periodTotal = 0;
+
+  for (const report of reports) {
+    const cuts = getClientCountCuts(report.answers_json || {});
+    const storeKey = Number(report.store_id);
+    const date = new Date(report.submitted_at);
+    const dateKey = [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+    periodTotal += cuts.total;
+    storesWithReports.add(storeKey);
+    totalsByStore.set(storeKey, (totalsByStore.get(storeKey) || 0) + cuts.total);
+    dailyTotals.set(dateKey, (dailyTotals.get(dateKey) || 0) + cuts.total);
+    const storeByDateKey = `${dateKey}:${storeKey}`;
+    totalsByDate.set(storeByDateKey, {
+      date: dateKey,
+      storeId: storeKey,
+      value: (totalsByDate.get(storeByDateKey)?.value || 0) + cuts.total,
+    });
+  }
+
+  if ($("periodTotal")) $("periodTotal").textContent = formatNum(periodTotal);
+  if ($("periodAverage")) {
+    const daysWithReports = dailyTotals.size;
+    $("periodAverage").textContent = formatNum(
+      daysWithReports ? Math.round(periodTotal / daysWithReports) : 0
+    );
+  }
+  if ($("periodCoverage")) {
+    $("periodCoverage").textContent = `${storesWithReports.size} / ${selectedStores.length}`;
+  }
+  if ($("periodCoverageHint")) {
+    $("periodCoverageHint").textContent = selectedStoreIds.size
+      ? "De la tienda seleccionada"
+      : "De las tiendas filtradas";
+  }
+
+  const busiest = Array.from(totalsByStore.entries()).sort((left, right) => right[1] - left[1])[0];
+  if ($("busiestStore")) {
+    $("busiestStore").textContent = busiest ? storeMap.get(busiest[0]) || `Tienda ${busiest[0]}` : "—";
+  }
+  if ($("busiestCount")) {
+    $("busiestCount").textContent = busiest
+      ? `${formatNum(busiest[1])} clientes en el período`
+      : "Sin reportes en el período";
+  }
+
+  const groupTitle = {
+    day: "Total de clientes por día",
+    week: "Total de clientes por semana",
+    month: "Total de clientes por mes",
+  }[state.afluenciaGroup] || "Total de clientes por día";
+  if ($("afluenciaChartTitle")) $("afluenciaChartTitle").textContent = groupTitle;
+  if ($("storeTableTitle")) {
+    $("storeTableTitle").textContent = storeId ? "Tienda seleccionada" : "Por tienda";
+  }
+  if ($("storeTableSubtitle")) {
+    $("storeTableSubtitle").textContent = fromDate
+      ? `${fromDate} a ${toDate}`
+      : `Hasta ${toDate}`;
+  }
+
+  renderTrendChart(
+    "afluenciaChart",
+    "afluenciaChartLabels",
+    "afluenciaYAxis",
+    getGroupedClientCounts(reports, state.afluenciaGroup),
+    230
+  );
+
+  const table = $("afluenciaTable");
+  if (table) {
+    const tableRows = selectedStores
+      .map((store) => ({
+        name: store.name,
+        total: totalsByStore.get(Number(store.id)) || 0,
+        reported: storesWithReports.has(Number(store.id)),
+      }))
+      .sort((left, right) => right.total - left.total);
+    table.innerHTML = tableRows
+      .map((row) => `
+        <tr>
+          <td><strong>${row.name}</strong></td>
+          <td>${formatNum(row.total)}</td>
+          <td><span class="status-tag ${row.reported ? "success" : ""}">${row.reported ? "Reportado" : "Sin reporte"}</span></td>
+        </tr>`)
+      .join("") || '<tr><td colspan="3">No hay tiendas en el filtro.</td></tr>';
+  }
+
+  state.afluenciaCsvRows = Array.from(totalsByDate.values())
+    .sort((left, right) => left.date.localeCompare(right.date) || left.storeId - right.storeId)
+    .map((row) => ({
+      Fecha: row.date,
+      Tienda: storeMap.get(row.storeId) || `Tienda ${row.storeId}`,
+      Clientes: row.value,
+    }));
+};
+
 let bootstrapping = false;
 
 async function bootstrapSession(session) {
@@ -1021,6 +1554,7 @@ async function bootstrapSession(session) {
       loadScheduleModule(),
       loadControlFinalModule(),
       window.refreshDashboardIndicators(),
+      window.refreshAfluencia(),
     ]);
     subscribeAlarms();
 
@@ -1210,14 +1744,158 @@ function bindEvents() {
     }
   });
 
+  $("newRole")?.addEventListener("change", updateNewUserLocationFields);
+  $("editUserSelect")?.addEventListener("change", () => populateEditUserForm());
+  $("editUserRole")?.addEventListener("change", () => setEditUserLocationOptions());
+  $("editUserRegion")?.addEventListener("change", () => setEditUserLocationOptions());
+
+  $("editUserForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (state.profile?.role !== "admin") {
+      return showToast("Solo el administrador puede editar cuentas.");
+    }
+
+    const role = $("editUserRole").value;
+    const needsRegion = role === "coordinator" || role === "supervisor" || role === "operator";
+    const needsStore = role === "supervisor" || role === "operator";
+    const region_id = needsRegion ? Number($("editUserRegion").value || 0) : null;
+    const store_id = needsStore ? Number($("editUserStore").value || 0) : null;
+    if (needsRegion && !region_id) return showToast("Selecciona la región de la cuenta.");
+    if (needsStore && !store_id) return showToast("Selecciona la tienda de la cuenta.");
+    const currentUser = state.profiles.find(
+      (profile) => profile.id === $("editUserSelect").value
+    );
+    if (
+      currentUser &&
+      (currentUser.role !== role ||
+        String(currentUser.region_id || "") !== String(region_id || "") ||
+        String(currentUser.store_id || "") !== String(store_id || "")) &&
+      !window.confirm(`Vas a cambiar el rol o el alcance de ${currentUser.username}. ¿Continuar?`)
+    ) {
+      return;
+    }
+
+    try {
+      await callManageUsers({
+        action: "update",
+        target_user_id: $("editUserSelect").value,
+        full_name: $("editUserFullName").value.trim(),
+        role,
+        region_id,
+        store_id,
+        active: $("editUserActive").value === "true",
+      });
+      showToast("Cuenta actualizada.");
+      await loadUsers();
+    } catch (err) {
+      showToast("Error actualizando cuenta: " + err.message);
+    }
+  });
+
+  $("storeEditSelect")?.addEventListener("change", populateStoreEditor);
+  $("storeEditForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (state.profile?.role !== "admin") {
+      return showToast("Solo el administrador puede editar tiendas.");
+    }
+
+    const storeId = Number($("storeEditSelect").value || 0);
+    const name = $("storeEditName").value.trim();
+    const region_id = Number($("storeEditRegion").value || 0);
+    const internal_tank_l = Number($("storeEditInternal").value);
+    const external_tank_l = Number($("storeEditExternal").value);
+    if (!storeId || !name || !region_id) {
+      return showToast("Selecciona la tienda, el nombre y la región.");
+    }
+    if (
+      !Number.isFinite(internal_tank_l) ||
+      internal_tank_l < 0 ||
+      !Number.isFinite(external_tank_l) ||
+      external_tank_l < 0
+    ) {
+      return showToast("Las capacidades deben ser números válidos de cero o más.");
+    }
+    const currentStore = state.visibleStores.find(
+      (store) => Number(store.id) === storeId
+    );
+    if (
+      currentStore &&
+      String(currentStore.region_id) !== String(region_id) &&
+      !window.confirm(
+        `Cambiar la región de ${currentStore.name} modifica qué coordinadores pueden verla. ¿Continuar?`
+      )
+    ) {
+      return;
+    }
+
+    const { data: updatedStore, error } = await sb
+      .from("stores")
+      .update({ name, region_id, internal_tank_l, external_tank_l })
+      .eq("id", storeId)
+      .select("id")
+      .maybeSingle();
+    if (error) return showToast("Error guardando tienda: " + error.message);
+    if (!updatedStore) return showToast("No se pudo actualizar la tienda con tu sesión actual.");
+
+    await loadCatalogs();
+    await Promise.all([loadFuelLogs(), loadScheduleModule(), loadControlFinalModule()]);
+    if (typeof window.refreshDashboardIndicators === "function") {
+      await window.refreshDashboardIndicators();
+    }
+    if (typeof window.initDynamicFormatsModule === "function") {
+      await window.initDynamicFormatsModule();
+    }
+    if (typeof window.refreshValijasModule === "function") await window.refreshValijasModule();
+    if (typeof window.refreshArqueosModule === "function") await window.refreshArqueosModule();
+    if (typeof window.refreshRondasModule === "function") await window.refreshRondasModule();
+    showToast("Tienda actualizada.");
+  });
+
   $("refreshScheduleBtn")?.addEventListener("click", loadScheduleModule);
   $("scheduleViewDate")?.addEventListener("change", loadScheduleModule);
-  $("dashboardRegion")?.addEventListener("change", () =>
-    populateStoreFilter("dashboardStore", "dashboardRegion")
-  );
-  $("regionFilter")?.addEventListener("change", () =>
-    populateStoreFilter("storeFilter", "regionFilter")
-  );
+  $("dashboardApply")?.addEventListener("click", () => window.refreshDashboardIndicators());
+  $("dashboardRegion")?.addEventListener("change", () => {
+    populateStoreFilter("dashboardStore", "dashboardRegion");
+    window.refreshDashboardIndicators();
+  });
+  $("dashboardStore")?.addEventListener("change", () => window.refreshDashboardIndicators());
+  $("dashboardPeriod")?.addEventListener("change", () => window.refreshDashboardIndicators());
+  $("dashboardDate")?.addEventListener("change", () => window.refreshDashboardIndicators());
+  $("applyFilters")?.addEventListener("click", () => window.refreshAfluencia());
+  $("regionFilter")?.addEventListener("change", () => {
+    populateStoreFilter("storeFilter", "regionFilter");
+    window.refreshAfluencia();
+  });
+  $("storeFilter")?.addEventListener("change", () => window.refreshAfluencia());
+  document.querySelectorAll(".group-tab[data-group]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.afluenciaGroup = button.dataset.group;
+      document.querySelectorAll(".group-tab[data-group]").forEach((tab) => {
+        tab.classList.toggle("selected", tab === button);
+      });
+      window.refreshAfluencia();
+    });
+  });
+  $("exportCsv")?.addEventListener("click", () => {
+    const rows = state.afluenciaCsvRows;
+    if (!rows.length) return showToast("No hay datos para exportar con los filtros actuales.");
+    const columns = ["Fecha", "Tienda", "Clientes"];
+    const csvCell = (value) => {
+      let text = String(value ?? "");
+      if (/^[=+\-@]/.test(text)) text = `'${text}`;
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+    const csv = [
+      columns.map(csvCell).join(","),
+      ...rows.map((row) => columns.map((column) => csvCell(row[column])).join(",")),
+    ].join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `afluencia-${todayISO()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  });
   $("scheduleRegionFilter")?.addEventListener("change", () => {
     populateStoreFilter("scheduleStoreFilter", "scheduleRegionFilter");
     renderScheduleTable();
@@ -1277,6 +1955,16 @@ function bindEvents() {
   });
 
   if ($("dashboardDate")) $("dashboardDate").value = todayISO();
+  if ($("dateTo")) $("dateTo").value = todayISO();
+  if ($("dateFrom")) {
+    const from = new Date();
+    from.setDate(from.getDate() - 6);
+    $("dateFrom").value = [
+      from.getFullYear(),
+      String(from.getMonth() + 1).padStart(2, "0"),
+      String(from.getDate()).padStart(2, "0"),
+    ].join("-");
+  }
   if ($("scheduleViewDate")) $("scheduleViewDate").value = todayISO();
   if ($("cfDate")) $("cfDate").value = todayISO();
   if ($("cfRate") && state.bcvRate > 0) $("cfRate").value = state.bcvRate.toFixed(4);
@@ -1439,12 +2127,18 @@ function bindEvents() {
       tbody.innerHTML = '<tr><td colspan="7">Plantilla no disponible.</td></tr>';
       return;
     }
+    if (!storesCache.length) {
+      tbody.innerHTML = '<tr><td colspan="7">No hay tiendas en tu alcance.</td></tr>';
+      return;
+    }
 
     const { data, error } = await sb
       .from("form_submissions")
-      .select("store_id, answers_json")
+      .select("store_id, answers_json, submitted_at")
       .eq("template_id", tpl.id)
-      .limit(200);
+      .in("store_id", storesCache.map((store) => store.id))
+      .order("submitted_at", { ascending: false })
+      .limit(1000);
 
     if (error) {
       tbody.innerHTML = `<tr><td colspan="7">Error: ${error.message}</td></tr>`;
