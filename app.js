@@ -12,6 +12,8 @@ const state = {
   visibleStores: [],
   profiles: [],
   fuelLogs: [],
+  arqueos: [],
+  valijas: [],
   shifts: [],
   schedulePositions: [],
   scheduleShifts: [],
@@ -679,7 +681,8 @@ async function loadHistoryModule() {
     const fromTimestamp = fromDate ? new Date(`${fromDate}T00:00:00`).toISOString() : null;
     const toTimestamp = toDate ? new Date(`${toDate}T23:59:59.999`).toISOString() : null;
 
-    if (selectedModule !== "FUEL") {
+    const formModuleCodes = ["CLI-CNT", "HUR-REG", "CON-REG"];
+    if (selectedModule === "all" || formModuleCodes.includes(selectedModule)) {
       const { data: templates, error: templatesError } = await sb
         .from("form_templates")
         .select("id,code,name")
@@ -724,6 +727,80 @@ async function loadHistoryModule() {
           });
           if (!data || data.length < pageSize) break;
         }
+      }
+    }
+
+    const cashExports = [
+      {
+        code: "ARQ",
+        table: "cash_arqueos",
+        columns:
+          "store_id, arqueo_number, payment_reference, received_usd, received_bs, " +
+          "visual_usd, visual_bs, opening_observation, visual_observation, status, created_at",
+        orderColumn: "created_at",
+        module: "Arqueos y Pago Móvil",
+        detail: (record) => [
+          `Arqueo: ${record.arqueo_number}`,
+          `Referencia: ${record.payment_reference}`,
+          `Recibido: ${formatCashAmount(record.received_usd, "$")} / ${formatCashAmount(record.received_bs, "Bs")}`,
+          `Visual: ${record.visual_usd == null
+            ? "Pendiente"
+            : `${formatCashAmount(record.visual_usd, "$")} / ${formatCashAmount(record.visual_bs, "Bs")}`}`,
+          record.opening_observation ? `Obs. recepción: ${record.opening_observation}` : "",
+          record.visual_observation ? `Obs. visual: ${record.visual_observation}` : "",
+        ].filter(Boolean).join(" | "),
+      },
+      {
+        code: "VALIJA",
+        table: "cash_valijas",
+        columns:
+          "store_id, seal_number, supervisor_name, retired_usd, retired_bs, " +
+          "delivered_usd, delivered_bs, withdrawal_observation, delivery_observation, status, created_at",
+        orderColumn: "created_at",
+        module: "Control de valijas",
+        detail: (record) => [
+          `Precinto: ${record.seal_number}`,
+          `Supervisor: ${record.supervisor_name}`,
+          `Retirado: ${formatCashAmount(record.retired_usd, "$")} / ${formatCashAmount(record.retired_bs, "Bs")}`,
+          `Entregado: ${record.delivered_usd == null
+            ? "Pendiente"
+            : `${formatCashAmount(record.delivered_usd, "$")} / ${formatCashAmount(record.delivered_bs, "Bs")}`}`,
+          record.withdrawal_observation ? `Obs. retiro: ${record.withdrawal_observation}` : "",
+          record.delivery_observation ? `Obs. entrega: ${record.delivery_observation}` : "",
+        ].filter(Boolean).join(" | "),
+      },
+    ];
+
+    for (const cashModule of cashExports) {
+      if (selectedModule !== "all" && selectedModule !== cashModule.code) continue;
+      const pageSize = 1000;
+      for (let offset = 0; ; offset += pageSize) {
+        let query = sb
+          .from(cashModule.table)
+          .select(cashModule.columns)
+          .in("store_id", storeIds)
+          .order(cashModule.orderColumn, { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (fromTimestamp) query = query.gte(cashModule.orderColumn, fromTimestamp);
+        if (toTimestamp) query = query.lte(cashModule.orderColumn, toTimestamp);
+
+        const { data, error } = await query;
+        if (error) throw error;
+        (data || []).forEach((record) => {
+          const store = storeById.get(String(record.store_id));
+          if (!store) return;
+          resultRows.push({
+            date: record.created_at || "",
+            module: cashModule.module,
+            code: cashModule.code,
+            region: regionById.get(String(store.region_id)) || "",
+            store: store.name,
+            status: cashStatusLabel(record.status),
+            liters: "",
+            detail: cashModule.detail(record),
+          });
+        });
+        if (!data || data.length < pageSize) break;
       }
     }
 
@@ -794,7 +871,7 @@ async function loadOperationalArchives() {
     if (!archives.length) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
-      td.colSpan = 8;
+      td.colSpan = 10;
       td.textContent = "No hay copias archivadas.";
       tr.append(td);
       tbody.append(tr);
@@ -816,6 +893,8 @@ async function loadOperationalArchives() {
         archive.total,
         archive.form_submissions,
         archive.fuel_reports,
+        archive.cash_arqueos,
+        archive.cash_valijas,
         archive.alert_triggers,
         archive.restored ? "Restaurado" : "Disponible",
       ];
@@ -842,6 +921,282 @@ async function loadOperationalArchives() {
     status.textContent = `No se pudieron cargar las copias: ${error.message || error}`;
   }
 }
+
+function formatCashAmount(value, currency) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "Pendiente";
+  return `${currency} ${new Intl.NumberFormat("es-VE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount)}`;
+}
+
+function formatCashDifference(value, currency) {
+  const amount = Number(value || 0);
+  const sign = amount > 0 ? "+" : amount < 0 ? "−" : "";
+  return `${currency} ${sign}${new Intl.NumberFormat("es-VE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(amount))}`;
+}
+
+function getCashActorName(userId) {
+  if (!userId) return "—";
+  if (String(userId) === String(state.profile?.id)) return getActorName();
+  const profile = state.profiles.find((item) => String(item.id) === String(userId));
+  return profile?.full_name || profile?.username || String(userId).slice(0, 8);
+}
+
+function formatCashDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("es-VE");
+}
+
+function cashStatusLabel(status) {
+  return {
+    pending_visual: "Pendiente visual",
+    reconciled: "Conciliado",
+    with_difference: "Con diferencia",
+    in_transit: "En tránsito",
+    delivered: "Entregada conforme",
+  }[status] || status || "—";
+}
+
+async function fetchCashRows(table, columns, storeIds, orderColumn, status = "", limit = 0) {
+  const pageSize = 1000;
+  const rows = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const end = limit ? Math.min(offset + pageSize, limit) - 1 : offset + pageSize - 1;
+    let query = sb
+      .from(table)
+      .select(columns)
+      .in("store_id", storeIds)
+      .order(orderColumn, { ascending: false })
+      .range(offset, end);
+    if (status) query = query.eq("status", status);
+
+    const { data, error } = await query;
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < end - offset + 1 || (limit && rows.length >= limit)) break;
+  }
+  return rows;
+}
+
+function fillPendingCashSelect(selectId, records, labelForRecord, prompt) {
+  const select = $(selectId);
+  if (!select) return;
+  const previousId = select.value;
+  select.replaceChildren(new Option(prompt, ""));
+  records.forEach((record) => {
+    select.add(new Option(labelForRecord(record), String(record.id)));
+  });
+  if (records.some((record) => String(record.id) === previousId)) {
+    select.value = previousId;
+  }
+}
+
+function renderCashHistory(tableId, rows, columns, emptyMessage) {
+  const tbody = $(tableId);
+  if (!tbody) return;
+  tbody.replaceChildren();
+  if (!rows.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = columns.length;
+    cell.textContent = emptyMessage;
+    row.append(cell);
+    tbody.append(row);
+    return;
+  }
+
+  rows.forEach((record) => {
+    const row = document.createElement("tr");
+    columns.forEach((getValue) => {
+      const cell = document.createElement("td");
+      cell.textContent = String(getValue(record) ?? "—");
+      row.append(cell);
+    });
+    tbody.append(row);
+  });
+}
+
+function updateArqueoVisualSummary() {
+  const select = $("arqPendingSelect");
+  const record = state.arqueos.find(
+    (item) => String(item.id) === String(select?.value || "")
+  );
+  const summary = $("arqSelectedSummary");
+  const preview = $("arqDiffPreview");
+  if (!record) {
+    if (summary) summary.textContent = "Selecciona un arqueo pendiente para ver el monto recibido.";
+    if (preview) preview.textContent = "";
+    return;
+  }
+
+  if (summary) {
+    const store = state.visibleStores.find((item) => String(item.id) === String(record.store_id));
+    summary.textContent =
+      `${store?.name || "Tienda"} · ${record.arqueo_number} · ` +
+      `Recibido: ${formatCashAmount(record.received_usd, "$")} / ${formatCashAmount(record.received_bs, "Bs")}`;
+  }
+  const visualUsd = Number($("arqCloseUsd")?.value);
+  const visualBs = Number($("arqCloseBs")?.value);
+  const diffUsd = Math.round((visualUsd - Number(record.received_usd)) * 100) / 100;
+  const diffBs = Math.round((visualBs - Number(record.received_bs)) * 100) / 100;
+  const hasDifference = diffUsd !== 0 || diffBs !== 0;
+  if (preview) {
+    preview.textContent =
+      `Diferencia: ${formatCashDifference(diffUsd, "$")} / ${formatCashDifference(diffBs, "Bs")}` +
+      (hasDifference ? " · Se guardará como CON DIFERENCIA." : " · Los montos coinciden.");
+    preview.style.color = hasDifference ? "#b42318" : "#176b66";
+  }
+}
+
+function updateValijaDeliverySummary() {
+  const select = $("valPendingSelect");
+  const record = state.valijas.find(
+    (item) => String(item.id) === String(select?.value || "")
+  );
+  const summary = $("valSelectedSummary");
+  const preview = $("valDiffPreview");
+  if (!record) {
+    if (summary) summary.textContent = "Selecciona una valija pendiente para ver el monto retirado.";
+    if (preview) preview.textContent = "";
+    return;
+  }
+
+  if (summary) {
+    const store = state.visibleStores.find((item) => String(item.id) === String(record.store_id));
+    summary.textContent =
+      `${store?.name || "Tienda"} · Precinto ${record.seal_number} · ` +
+      `Retirado: ${formatCashAmount(record.retired_usd, "$")} / ${formatCashAmount(record.retired_bs, "Bs")}`;
+  }
+  const deliveredUsd = Number($("valEntregaUsd")?.value);
+  const deliveredBs = Number($("valEntregaBs")?.value);
+  const diffUsd = Math.round((deliveredUsd - Number(record.retired_usd)) * 100) / 100;
+  const diffBs = Math.round((deliveredBs - Number(record.retired_bs)) * 100) / 100;
+  const hasDifference = diffUsd !== 0 || diffBs !== 0;
+  if (preview) {
+    preview.textContent =
+      `Diferencia: ${formatCashDifference(diffUsd, "$")} / ${formatCashDifference(diffBs, "Bs")}` +
+      (hasDifference ? " · Se guardará como CON DIFERENCIA." : " · Los montos coinciden.");
+    preview.style.color = hasDifference ? "#b42318" : "#176b66";
+  }
+}
+
+window.refreshArqueosModule = async () => {
+  const storeIds = state.visibleStores.map((store) => store.id);
+  if (!storeIds.length) {
+    state.arqueos = [];
+    fillPendingCashSelect("arqPendingSelect", [], () => "", "No hay arqueos pendientes.");
+    renderCashHistory("arqueosHistoryTable", [], Array(6).fill(() => ""), "No hay tiendas en tu alcance.");
+    updateArqueoVisualSummary();
+    return;
+  }
+
+  try {
+    const fields =
+      "id, store_id, arqueo_number, payment_reference, received_usd, received_bs, " +
+      "opening_observation, visual_usd, visual_bs, visual_observation, received_by, " +
+      "visual_by, status, created_at, visual_at";
+    const [pending, history] = await Promise.all([
+      fetchCashRows("cash_arqueos", fields, storeIds, "created_at", "pending_visual"),
+      fetchCashRows("cash_arqueos", fields, storeIds, "created_at", "", 30),
+    ]);
+    state.arqueos = Array.from(
+      new Map([...pending, ...history].map((record) => [String(record.id), record])).values()
+    );
+
+    fillPendingCashSelect(
+      "arqPendingSelect",
+      pending,
+      (record) => {
+        const store = state.visibleStores.find((item) => String(item.id) === String(record.store_id));
+        return `${store?.name || "Tienda"} · ${record.arqueo_number} · ${formatCashAmount(record.received_usd, "$")}`;
+      },
+      pending.length ? "Selecciona un arqueo pendiente..." : "No hay arqueos pendientes."
+    );
+
+    const storeMap = new Map(state.visibleStores.map((store) => [String(store.id), store.name]));
+    renderCashHistory(
+      "arqueosHistoryTable",
+      history,
+      [
+        (record) => record.arqueo_number,
+        (record) => storeMap.get(String(record.store_id)) || "—",
+        (record) => `${formatCashAmount(record.received_usd, "$")} / ${formatCashAmount(record.received_bs, "Bs")}`,
+        (record) => record.visual_usd == null
+          ? "Pendiente"
+          : `${formatCashAmount(record.visual_usd, "$")} / ${formatCashAmount(record.visual_bs, "Bs")}`,
+        (record) => getCashActorName(record.visual_by || record.received_by),
+        (record) => cashStatusLabel(record.status),
+      ],
+      "Sin arqueos registrados."
+    );
+    updateArqueoVisualSummary();
+  } catch (error) {
+    console.error("Error cargando arqueos:", error);
+    showToast("Error cargando arqueos: " + error.message);
+  }
+};
+
+window.refreshValijasModule = async () => {
+  const storeIds = state.visibleStores.map((store) => store.id);
+  if (!storeIds.length) {
+    state.valijas = [];
+    fillPendingCashSelect("valPendingSelect", [], () => "", "No hay valijas en tránsito.");
+    renderCashHistory("valijasHistoryTable", [], Array(6).fill(() => ""), "No hay tiendas en tu alcance.");
+    updateValijaDeliverySummary();
+    return;
+  }
+
+  try {
+    const fields =
+      "id, store_id, seal_number, supervisor_name, retired_usd, retired_bs, " +
+      "withdrawal_observation, delivered_usd, delivered_bs, delivery_observation, " +
+      "retired_by, delivered_by, status, created_at, delivered_at";
+    const [pending, history] = await Promise.all([
+      fetchCashRows("cash_valijas", fields, storeIds, "created_at", "in_transit"),
+      fetchCashRows("cash_valijas", fields, storeIds, "created_at", "", 30),
+    ]);
+    state.valijas = Array.from(
+      new Map([...pending, ...history].map((record) => [String(record.id), record])).values()
+    );
+
+    fillPendingCashSelect(
+      "valPendingSelect",
+      pending,
+      (record) => {
+        const store = state.visibleStores.find((item) => String(item.id) === String(record.store_id));
+        return `${store?.name || "Tienda"} · ${record.seal_number} · ${formatCashAmount(record.retired_usd, "$")}`;
+      },
+      pending.length ? "Selecciona una valija en tránsito..." : "No hay valijas en tránsito."
+    );
+
+    const storeMap = new Map(state.visibleStores.map((store) => [String(store.id), store.name]));
+    renderCashHistory(
+      "valijasHistoryTable",
+      history,
+      [
+        (record) => record.seal_number,
+        (record) => storeMap.get(String(record.store_id)) || "—",
+        (record) => `${formatCashAmount(record.retired_usd, "$")} / ${formatCashAmount(record.retired_bs, "Bs")}`,
+        (record) => record.delivered_usd == null
+          ? "Pendiente"
+          : `${formatCashAmount(record.delivered_usd, "$")} / ${formatCashAmount(record.delivered_bs, "Bs")}`,
+        (record) => `${record.supervisor_name} · ${getCashActorName(record.delivered_by || record.retired_by)}`,
+        (record) => cashStatusLabel(record.status),
+      ],
+      "Sin valijas registradas."
+    );
+    updateValijaDeliverySummary();
+  } catch (error) {
+    console.error("Error cargando valijas:", error);
+    showToast("Error cargando valijas: " + error.message);
+  }
+};
 
 function populateSelects() {
   const isNational = ["admin", "cecom"].includes(state.profile?.role);
@@ -1931,6 +2286,181 @@ function bindEvents() {
     { retiro: "valijaTabRetiro", entrega: "valijaTabEntrega" },
     "refreshValijasModule"
   );
+  $("refreshArqueosBtn")?.addEventListener("click", window.refreshArqueosModule);
+  $("refreshValijasBtn")?.addEventListener("click", window.refreshValijasModule);
+
+  $("arqPendingSelect")?.addEventListener("change", () => {
+    const record = state.arqueos.find(
+      (item) => String(item.id) === String($("arqPendingSelect").value)
+    );
+    if (record) {
+      $("arqCloseUsd").value = Number(record.received_usd).toFixed(2);
+      $("arqCloseBs").value = Number(record.received_bs).toFixed(2);
+    }
+    updateArqueoVisualSummary();
+  });
+  ["arqCloseUsd", "arqCloseBs"].forEach((id) => {
+    $(id)?.addEventListener("input", updateArqueoVisualSummary);
+  });
+  $("valPendingSelect")?.addEventListener("change", () => {
+    const record = state.valijas.find(
+      (item) => String(item.id) === String($("valPendingSelect").value)
+    );
+    if (record) {
+      $("valEntregaUsd").value = Number(record.retired_usd).toFixed(2);
+      $("valEntregaBs").value = Number(record.retired_bs).toFixed(2);
+    }
+    updateValijaDeliverySummary();
+  });
+  ["valEntregaUsd", "valEntregaBs"].forEach((id) => {
+    $(id)?.addEventListener("input", updateValijaDeliverySummary);
+  });
+
+  $("arqueoRecepcionForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const storeId = Number($("arqStore").value);
+    const receivedUsd = Number($("arqInitUsd").value);
+    const receivedBs = Number($("arqInitBs").value);
+    if (!storeId || !Number.isFinite(receivedUsd) || receivedUsd < 0 ||
+        !Number.isFinite(receivedBs) || receivedBs < 0) {
+      return showToast("Selecciona una tienda e ingresa montos válidos.");
+    }
+
+    const button = $("arqueoRecepcionForm").querySelector('[type="submit"]');
+    if (button) button.disabled = true;
+    try {
+      const { error } = await sb.from("cash_arqueos").insert({
+        store_id: storeId,
+        arqueo_number: $("arqNumero").value.trim(),
+        payment_reference: $("arqRef").value.trim(),
+        received_usd: receivedUsd,
+        received_bs: receivedBs,
+        opening_observation: $("arqObsOpen").value.trim() || null,
+      });
+      if (error) throw error;
+      $("arqueoRecepcionForm").reset();
+      await window.refreshArqueosModule();
+      showToast("Arqueo recibido y guardado como pendiente de visual.");
+    } catch (error) {
+      showToast("Error guardando el arqueo: " + error.message);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+
+  $("arqueoVisualForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const id = $("arqPendingSelect").value;
+    const visualUsd = Number($("arqCloseUsd").value);
+    const visualBs = Number($("arqCloseBs").value);
+    if (!id || !Number.isFinite(visualUsd) || visualUsd < 0 ||
+        !Number.isFinite(visualBs) || visualBs < 0) {
+      return showToast("Selecciona un arqueo pendiente e ingresa montos válidos.");
+    }
+
+    const button = $("arqueoVisualForm").querySelector('[type="submit"]');
+    if (button) button.disabled = true;
+    try {
+      const { data, error } = await sb
+        .from("cash_arqueos")
+        .update({
+          visual_usd: visualUsd,
+          visual_bs: visualBs,
+          visual_observation: $("arqObsClose").value.trim() || null,
+        })
+        .eq("id", Number(id))
+        .eq("status", "pending_visual")
+        .select("id, status")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        await window.refreshArqueosModule();
+        return showToast("El arqueo ya fue revisado por otro usuario. Actualicé la lista.");
+      }
+      $("arqueoVisualForm").reset();
+      await window.refreshArqueosModule();
+      showToast(data.status === "with_difference"
+        ? "Visual guardado. El arqueo quedó marcado CON DIFERENCIA."
+        : "Arqueo conciliado correctamente.");
+    } catch (error) {
+      showToast("Error guardando la visual: " + error.message);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+
+  $("valijaRetiroForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const storeId = Number($("valStore").value);
+    const retiredUsd = Number($("valRetiroUsd").value);
+    const retiredBs = Number($("valRetiroBs").value);
+    if (!storeId || !Number.isFinite(retiredUsd) || retiredUsd < 0 ||
+        !Number.isFinite(retiredBs) || retiredBs < 0) {
+      return showToast("Selecciona una tienda e ingresa montos válidos.");
+    }
+
+    const button = $("valijaRetiroForm").querySelector('[type="submit"]');
+    if (button) button.disabled = true;
+    try {
+      const { error } = await sb.from("cash_valijas").insert({
+        store_id: storeId,
+        seal_number: $("valPrecinto").value.trim(),
+        supervisor_name: $("valSupervisorSelect").value.trim(),
+        retired_usd: retiredUsd,
+        retired_bs: retiredBs,
+        withdrawal_observation: $("valRetiroObs").value.trim() || null,
+      });
+      if (error) throw error;
+      $("valijaRetiroForm").reset();
+      await window.refreshValijasModule();
+      showToast("Retiro de valija registrado. Estado: EN TRÁNSITO.");
+    } catch (error) {
+      showToast("Error guardando el retiro: " + error.message);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+
+  $("valijaEntregaForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const id = $("valPendingSelect").value;
+    const deliveredUsd = Number($("valEntregaUsd").value);
+    const deliveredBs = Number($("valEntregaBs").value);
+    if (!id || !Number.isFinite(deliveredUsd) || deliveredUsd < 0 ||
+        !Number.isFinite(deliveredBs) || deliveredBs < 0) {
+      return showToast("Selecciona una valija en tránsito e ingresa montos válidos.");
+    }
+
+    const button = $("valijaEntregaForm").querySelector('[type="submit"]');
+    if (button) button.disabled = true;
+    try {
+      const { data, error } = await sb
+        .from("cash_valijas")
+        .update({
+          delivered_usd: deliveredUsd,
+          delivered_bs: deliveredBs,
+          delivery_observation: $("valEntregaObs").value.trim() || null,
+        })
+        .eq("id", Number(id))
+        .eq("status", "in_transit")
+        .select("id, status")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        await window.refreshValijasModule();
+        return showToast("La valija ya fue recibida por otro usuario. Actualicé la lista.");
+      }
+      $("valijaEntregaForm").reset();
+      await window.refreshValijasModule();
+      showToast(data.status === "with_difference"
+        ? "Entrega guardada. La valija quedó marcada CON DIFERENCIA."
+        : "Entrega de valija confirmada.");
+    } catch (error) {
+      showToast("Error guardando la entrega: " + error.message);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
 
   document.querySelectorAll(".nav-link").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2297,7 +2827,13 @@ function bindEvents() {
     try {
       const result = await callManageUsers({ action: "clear_operational_data" });
       const deleted = result.deleted || {};
-      const deletedCount = ["form_submissions", "fuel_reports", "alert_triggers"].reduce(
+      const deletedCount = [
+        "form_submissions",
+        "fuel_reports",
+        "alert_triggers",
+        "cash_arqueos",
+        "cash_valijas",
+      ].reduce(
         (total, key) => total + Number(deleted[key] || 0),
         0
       );
