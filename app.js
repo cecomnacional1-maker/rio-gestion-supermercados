@@ -413,6 +413,7 @@ function switchPage(pageId, templateCode = "") {
   }
   if (pageId === "historial" && state.profile) {
     loadHistoryModule();
+    if (state.profile.role === "admin") loadOperationalArchives();
   }
 }
 
@@ -473,6 +474,9 @@ function applyRolePermissions() {
   if ($("storeAdminCard")) $("storeAdminCard").style.display = canAdminister ? "" : "none";
   if ($("clearOperationalDataPanel")) {
     $("clearOperationalDataPanel").style.display = canAdminister ? "" : "none";
+  }
+  if ($("operationalArchivesPanel")) {
+    $("operationalArchivesPanel").style.display = canAdminister ? "" : "none";
   }
 
   const isMonday = new Date().getDay() === 1;
@@ -773,6 +777,69 @@ async function loadHistoryModule() {
     renderHistoryRows([]);
   } finally {
     if (applyButton) applyButton.disabled = false;
+  }
+}
+
+async function loadOperationalArchives() {
+  if (state.profile?.role !== "admin") return;
+  const status = $("operationalArchivesStatus");
+  const tbody = $("operationalArchivesTable");
+  if (!status || !tbody) return;
+
+  status.textContent = "Consultando copias archivadas...";
+  tbody.replaceChildren();
+  try {
+    const result = await callManageUsers({ action: "list_operational_archives" });
+    const archives = Array.isArray(result.archives) ? result.archives : [];
+    if (!archives.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 8;
+      td.textContent = "No hay copias archivadas.";
+      tr.append(td);
+      tbody.append(tr);
+      status.textContent = "Las limpiezas confirmadas aparecerán aquí para poder restaurarlas.";
+      return;
+    }
+
+    archives.forEach((archive) => {
+      const tr = document.createElement("tr");
+      const profile = state.profiles.find(
+        (item) => String(item.id) === String(archive.archived_by)
+      );
+      const timestamp = archive.archived_at
+        ? new Date(archive.archived_at).toLocaleString("es-VE")
+        : "";
+      const cells = [
+        timestamp,
+        profile?.full_name || profile?.username || String(archive.archived_by || ""),
+        archive.total,
+        archive.form_submissions,
+        archive.fuel_reports,
+        archive.alert_triggers,
+        archive.restored ? "Restaurado" : "Disponible",
+      ];
+      cells.forEach((value) => {
+        const td = document.createElement("td");
+        td.textContent = String(value ?? 0);
+        tr.append(td);
+      });
+
+      const actionCell = document.createElement("td");
+      const restoreButton = document.createElement("button");
+      restoreButton.className = "button button-soft";
+      restoreButton.type = "button";
+      restoreButton.dataset.restoreOperationalArchive = String(archive.batch_id);
+      restoreButton.textContent = archive.restored ? "Ya restaurado" : "Restaurar";
+      restoreButton.disabled = Boolean(archive.restored);
+      actionCell.append(restoreButton);
+      tr.append(actionCell);
+      tbody.append(tr);
+    });
+    status.textContent = `${archives.length.toLocaleString("es-VE")} copia(s) archivada(s).`;
+  } catch (error) {
+    console.error("Error consultando copias archivadas:", error);
+    status.textContent = `No se pudieron cargar las copias: ${error.message || error}`;
   }
 }
 
@@ -2213,8 +2280,8 @@ function bindEvents() {
     }
     if (
       !window.confirm(
-        "Se borrarán permanentemente los registros operativos de todas las tiendas. " +
-        "Se conservarán usuarios, tiendas, regiones, permisos y horarios. ¿Continuar?"
+        "Se guardará una copia restaurable y los registros se retirarán de los módulos activos " +
+        "de todas las tiendas. Se conservarán usuarios, tiendas, regiones, permisos y horarios. ¿Continuar?"
       )
     ) {
       return;
@@ -2230,8 +2297,8 @@ function bindEvents() {
     try {
       const result = await callManageUsers({ action: "clear_operational_data" });
       const deleted = result.deleted || {};
-      const deletedCount = Object.values(deleted).reduce(
-        (total, count) => total + Number(count || 0),
+      const deletedCount = ["form_submissions", "fuel_reports", "alert_triggers"].reduce(
+        (total, key) => total + Number(deleted[key] || 0),
         0
       );
 
@@ -2240,7 +2307,7 @@ function bindEvents() {
       if ($("historyResultMeta")) $("historyResultMeta").textContent = "Limpieza completada";
       if ($("historyStatus")) {
         $("historyStatus").textContent =
-          `Limpieza completada. Se eliminaron ${deletedCount.toLocaleString("es-VE")} registros operativos.`;
+          `Limpieza completada. Se archivaron y retiraron ${deletedCount.toLocaleString("es-VE")} registros.`;
       }
       $("historyExportBtn").disabled = true;
       $("historyDownloadFallbackWrap").hidden = true;
@@ -2258,11 +2325,61 @@ function bindEvents() {
       if (typeof window.initDynamicFormatsModule === "function") {
         await window.initDynamicFormatsModule();
       }
-      showToast(`Se eliminaron ${deletedCount.toLocaleString("es-VE")} registros.`);
+      await Promise.all([loadOperationalArchives(), loadHistoryModule()]);
+      showToast(`Se archivaron y retiraron ${deletedCount.toLocaleString("es-VE")} registros.`);
     } catch (error) {
       showToast("Error al limpiar registros: " + error.message);
     } finally {
       if (button) button.disabled = false;
+    }
+  });
+  $("refreshOperationalArchivesBtn")?.addEventListener("click", loadOperationalArchives);
+  $("operationalArchivesTable")?.addEventListener("click", async (event) => {
+    const target = event.target instanceof Element
+      ? event.target.closest("[data-restore-operational-archive]")
+      : null;
+    if (!(target instanceof HTMLButtonElement) || state.profile?.role !== "admin") return;
+
+    const batchId = target.dataset.restoreOperationalArchive;
+    if (!batchId) return;
+    if (
+      !window.confirm(
+        "Se añadirán de nuevo estos datos a los registros activos. " +
+        "Si ya existe información nueva con valores únicos repetidos, la restauración podría fallar. ¿Continuar?"
+      )
+    ) {
+      return;
+    }
+    const confirmation = window.prompt('Escribe "RESTAURAR REGISTROS" para confirmar:');
+    if (confirmation?.trim() !== "RESTAURAR REGISTROS") {
+      return showToast("Restauración cancelada.");
+    }
+
+    target.disabled = true;
+    try {
+      const result = await callManageUsers({
+        action: "restore_operational_archive",
+        batch_id: batchId,
+      });
+      const restored = result.restored || {};
+      const restoredCount = Object.values(restored).reduce(
+        (total, count) => total + Number(count || 0),
+        0
+      );
+      await Promise.all([
+        loadFuelLogs(),
+        loadControlFinalModule(),
+        window.refreshDashboardIndicators(),
+        window.refreshAfluencia(),
+      ]);
+      if (typeof window.initDynamicFormatsModule === "function") {
+        await window.initDynamicFormatsModule();
+      }
+      await Promise.all([loadHistoryModule(), loadOperationalArchives()]);
+      showToast(`Se restauraron ${restoredCount.toLocaleString("es-VE")} registros.`);
+    } catch (error) {
+      showToast("Error al restaurar el archivo: " + error.message);
+      target.disabled = false;
     }
   });
   document.querySelectorAll(".group-tab[data-group]").forEach((button) => {
