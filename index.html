@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=22" />
+    <link rel="stylesheet" href="./styles.css?v=23" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -71,6 +71,7 @@
         </a>
         <div class="topbar-right">
           <span class="clock-pill" id="liveClock" aria-live="polite">—</span>
+          <span class="clock-pill" id="liveBcv" title="Tasa oficial BCV">BCV: —</span>
           <span class="demo-pill" id="envPill"><i></i> CONECTADO</span>
           <div class="user-chip" id="userChip">
             <span class="avatar" id="userAvatar">R</span>
@@ -203,21 +204,21 @@
               <div>
                 <p class="eyebrow">CONTROL FINAL · RECUPERACIONES</p>
                 <h1>Recuperación en control final</h1>
-                <p class="subtitle">Registro rápido de montos recuperados ($ / Bs) y cierre por tienda.</p>
+                <p class="subtitle">Registra en Bs y calcula automáticamente el equivalente en USD a la tasa BCV del día.</p>
               </div>
               <button class="button button-soft" id="refreshControlFinalBtn" type="button">Actualizar</button>
             </div>
 
             <div class="metric-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:14px">
-              <article class="metric-card recovery-card">
-                <div class="metric-top"><span class="metric-label">TOTAL RECUPERADO ($)</span></div>
-                <strong id="cfTotalUsd" class="metric-value">$0</strong>
-                <small>Acumulado en control final</small>
-              </article>
               <article class="metric-card">
                 <div class="metric-top"><span class="metric-label">TOTAL RECUPERADO (Bs)</span></div>
                 <strong id="cfTotalBs" class="metric-value">0 Bs</strong>
                 <small>Acumulado en bolívares</small>
+              </article>
+              <article class="metric-card recovery-card">
+                <div class="metric-top"><span class="metric-label">EQUIVALENTE ($)</span></div>
+                <strong id="cfTotalUsd" class="metric-value">$0,00</strong>
+                <small>Calculado a tasa de cada registro</small>
               </article>
               <article class="metric-card highlight-card">
                 <div class="metric-top"><span class="metric-label">CASOS / CIERRES</span></div>
@@ -229,7 +230,7 @@
             <div class="formats-grid">
               <article class="panel">
                 <div class="panel-heading">
-                  <div><h2>Nuevo registro de control final</h2><p>Completa solo los datos necesarios y guarda.</p></div>
+                  <div><h2>Nuevo registro de control final</h2><p>Escribe el monto en Bs; la tasa BCV se toma automáticamente.</p></div>
                 </div>
                 <form id="controlFinalForm">
                   <label class="field-label">TIENDA<select id="cfStore" required></select></label>
@@ -245,8 +246,11 @@
                     </label>
                   </div>
                   <div class="schedule-time-fields">
-                    <label class="field-label">MONTO RECUPERADO ($)<input id="cfUsd" type="number" min="0" step="0.01" value="0" required /></label>
                     <label class="field-label">MONTO RECUPERADO (Bs)<input id="cfBs" type="number" min="0" step="0.01" value="0" required /></label>
+                    <label class="field-label">TASA BCV DEL DÍA (Bs/$)<input id="cfRate" type="number" min="0.01" step="0.0001" placeholder="Cargando..." required /></label>
+                  </div>
+                  <div id="cfUsdPreview" style="margin:4px 0 12px;padding:10px 12px;border-radius:10px;background:#eef6f7;color:#103b46;font-size:13px;font-weight:700;">
+                    Equivalente calculado: $0,00 USD
                   </div>
                   <label class="field-label">CASOS / ARTÍCULOS RECUPERADOS<input id="cfCases" type="number" min="0" step="1" value="1" required /></label>
                   <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="cfNotes" type="text" placeholder="Ej. Mercancía recuperada en salida / acta #12" /></label>
@@ -256,7 +260,7 @@
 
               <article class="panel">
                 <div class="panel-heading">
-                  <div><h2>Historial de control final</h2><p>Últimos registros por tienda</p></div>
+                  <div><h2>Historial de control final</h2><p>Monto en Bs, tasa aplicada y equivalente USD</p></div>
                 </div>
                 <div class="table-scroll">
                   <table>
@@ -264,9 +268,9 @@
                       <tr>
                         <th>Tienda</th>
                         <th>Cierre</th>
-                        <th>Monto ($)</th>
                         <th>Monto (Bs)</th>
-                        <th>Casos</th>
+                        <th>Tasa BCV</th>
+                        <th>Equiv. ($)</th>
                       </tr>
                     </thead>
                     <tbody id="controlFinalTable">
@@ -588,6 +592,6 @@
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=22"></script>
+    <script src="./app.js?v=23"></script>
   </body>
 </html>
