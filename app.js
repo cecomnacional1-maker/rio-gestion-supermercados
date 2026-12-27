@@ -38,22 +38,22 @@ const DEFAULT_SHIFT_NAMES = ["Apertura", "Cierre", "Intermedio"];
 
 const FORMAT_META = {
   "CLI-CNT": {
-    eyebrow: "AFUENCIA Â· CORTES MILITARES",
+    eyebrow: "AFUENCIA · CORTES MILITARES",
     title: "Conteo de clientes",
     subtitle: "Registro por franjas (12:00, 15:00, 18:00, 22:00 y 00:00 opcional).",
     summaryTitle: "Conteo por tienda",
   },
   "HUR-REG": {
-    eyebrow: "PREVENCIÃ“N Â· PÃ‰RDIDAS",
+    eyebrow: "PREVENCIÓN · PÉRDIDAS",
     title: "Control de hurtos",
-    subtitle: "Casos detectados, artÃ­culos y montos recuperados por tienda.",
-    summaryTitle: "Ãšltimos hurtos por tienda",
+    subtitle: "Casos detectados, artículos y montos recuperados por tienda.",
+    summaryTitle: "Últimos hurtos por tienda",
   },
   "CON-REG": {
-    eyebrow: "OPERACIÃ“N INTERNA",
+    eyebrow: "OPERACIÓN INTERNA",
     title: "Consumos",
     subtitle: "Control de consumos internos y externos.",
-    summaryTitle: "Ãšltimos consumos por tienda",
+    summaryTitle: "Últimos consumos por tienda",
   },
 };
 
@@ -90,7 +90,7 @@ async function getValidAccessToken() {
 async function callManageUsers(payload) {
   const accessToken = await getValidAccessToken();
   if (!accessToken) {
-    throw new Error("SesiÃ³n expirada. Haz Salir y vuelve a iniciar sesiÃ³n.");
+    throw new Error("Sesión expirada. Haz Salir y vuelve a iniciar sesión.");
   }
 
   const res = await fetch(`${SUPABASE_URL}/functions/v1/manage-users`, {
@@ -124,7 +124,7 @@ function updateLiveClock() {
     minute: "2-digit",
     second: "2-digit",
   });
-  el.textContent = `${fecha} Â· ${hora}`;
+  el.textContent = `${fecha} · ${hora}`;
 }
 
 function updateCfUsdPreview() {
@@ -343,7 +343,7 @@ function playBeep() {
     osc.start();
     osc.stop(state.audioCtx.currentTime + 0.45);
   } catch (e) {
-    console.warn("Audio bloqueado por navegador hasta interacciÃ³n:", e);
+    console.warn("Audio bloqueado por navegador hasta interacción:", e);
   }
 }
 
@@ -475,7 +475,7 @@ async function loadCatalogs() {
     state.regions = [];
     state.stores = [];
     state.visibleStores = [];
-    showToast("No se pudo cargar tu alcance de tiendas. Actualiza la pÃ¡gina.");
+    showToast("No se pudo cargar tu alcance de tiendas. Actualiza la página.");
     populateSelects();
     return;
   }
@@ -680,7 +680,7 @@ function populateEditUserForm(userId = "") {
   setEditUserLocationOptions(user);
 }
 
-/* === MÃ“DULO HORARIOS (CARGOS, TURNOS APERTURA/CIERRE/INTERMEDIO, PERSONAL) === */
+/* === MÓDULO HORARIOS (CARGOS, TURNOS APERTURA/CIERRE/INTERMEDIO, PERSONAL) === */
 function getFilteredScheduleStores() {
   const regionVal = $("scheduleRegionFilter")?.value || "";
   const storeVal = $("scheduleStoreFilter")?.value || "";
@@ -795,7 +795,7 @@ function renderScheduleTable() {
           <tr>
             <td><strong>${person.full_name}</strong></td>
             <td>${storeMap.get(Number(person.store_id)) || `Tienda ${person.store_id}`}</td>
-            <td>${posMap.get(String(person.position_id)) || "â€”"}</td>
+            <td>${posMap.get(String(person.position_id)) || "—"}</td>
             <td>
               ${
                 editable && person.active
@@ -900,12 +900,12 @@ function getSelectedFuelStore() {
 function updateFuelCapacityDisplay() {
   const store = getSelectedFuelStore();
   if (!store) {
-    if ($("internalCapacity")) $("internalCapacity").textContent = "â€”";
-    if ($("externalCapacity")) $("externalCapacity").textContent = "â€”";
-    if ($("totalCapacity")) $("totalCapacity").textContent = "â€”";
+    if ($("internalCapacity")) $("internalCapacity").textContent = "—";
+    if ($("externalCapacity")) $("externalCapacity").textContent = "—";
+    if ($("totalCapacity")) $("totalCapacity").textContent = "—";
     if ($("capInternalInput")) $("capInternalInput").value = "";
     if ($("capExternalInput")) $("capExternalInput").value = "";
-    if ($("fuelPercent")) $("fuelPercent").textContent = "â€”";
+    if ($("fuelPercent")) $("fuelPercent").textContent = "—";
     if ($("fuelProgress")) $("fuelProgress").style.width = "0%";
     if ($("fuelStatus")) $("fuelStatus").textContent = "Selecciona una tienda para ver la capacidad.";
     return;
@@ -922,17 +922,17 @@ function updateFuelCapacityDisplay() {
 
   const avail = Number($("fuelAvailable")?.value || 0);
   const pct = total > 0 ? Math.min(100, Math.round((avail / total) * 100)) : 0;
-  if ($("fuelPercent")) $("fuelPercent").textContent = avail > 0 ? `${pct}%` : "â€”";
+  if ($("fuelPercent")) $("fuelPercent").textContent = avail > 0 ? `${pct}%` : "—";
   if ($("fuelProgress")) $("fuelProgress").style.width = `${pct}%`;
   if ($("fuelStatus")) {
     $("fuelStatus").textContent =
       avail <= 0
         ? "Agrega la lectura del medidor para calcular el nivel."
         : pct < 25
-        ? "Nivel crÃ­tico â€” requiere recarga."
+        ? "Nivel crítico — requiere recarga."
         : pct < 50
-        ? "Nivel medio â€” monitorear."
-        : "Nivel Ã³ptimo.";
+        ? "Nivel medio — monitorear."
+        : "Nivel óptimo.";
   }
 }
 
@@ -1026,7 +1026,7 @@ async function loadFuelLogs() {
   }
 
   tbody.innerHTML = state.visibleStores
-    .filter((s) => (s.name || "").toLowerCase() !== "el marquÃ©s" && (s.name || "").toLowerCase() !== "el marques")
+    .filter((s) => (s.name || "").toLowerCase() !== "el marqués" && (s.name || "").toLowerCase() !== "el marques")
     .map((store) => {
       const last = state.fuelLogs.find((f) => f.store_id === store.id);
       const total = Number(store.internal_tank_l ?? 0) + Number(store.external_tank_l ?? 0);
@@ -1036,9 +1036,9 @@ async function loadFuelLogs() {
         <tr>
           <td><strong>${store.name}</strong></td>
           <td>${avail !== null ? `${formatNum(avail)} L` : "Sin reporte"}</td>
-          <td>${pct !== null ? `${pct}%` : "â€”"}</td>
+          <td>${pct !== null ? `${pct}%` : "—"}</td>
           <td><span class="status-tag ${pct !== null && pct >= 25 ? "success" : ""}">${
-            pct === null ? "Pendiente" : pct < 25 ? "Bajo" : "Al dÃ­a"
+            pct === null ? "Pendiente" : pct < 25 ? "Bajo" : "Al día"
           }</span></td>
         </tr>`;
     })
@@ -1081,7 +1081,7 @@ async function loadControlFinalModule() {
   let totalCases = 0;
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="5">Sin registros de control final aÃºn.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5">Sin registros de control final aún.</td></tr>';
   } else {
     tbody.innerHTML = filtered
       .slice(0, 30)
@@ -1100,7 +1100,7 @@ async function loadControlFinalModule() {
             <td><strong>${storeMap.get(Number(r.store_id)) || `Tienda ${r.store_id}`}</strong></td>
             <td>${a.tipo_cierre || "Cierre final"}</td>
             <td>${formatNum(bs)} Bs</td>
-            <td>${rate > 0 ? rate.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "â€”"}</td>
+            <td>${rate > 0 ? rate.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</td>
             <td><strong>$${usd.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
           </tr>`;
       })
@@ -1214,19 +1214,19 @@ window.refreshDashboardIndicators = async () => {
       (region) => String(region.id) === String(selectedRegionId)
     )?.name;
     $("dashScope").textContent = selectedStoreId
-      ? `Tienda seleccionada Â· ${dashboardPeriodDays} dÃ­as`
-      : `${regionName || "Todas las regiones disponibles"} Â· ${totalTiendas} tiendas`;
+      ? `Tienda seleccionada · ${dashboardPeriodDays} días`
+      : `${regionName || "Todas las regiones disponibles"} · ${totalTiendas} tiendas`;
   }
 
   const completeCount = cliLatest.size;
   if ($("statusComplete")) $("statusComplete").textContent = String(completeCount);
   if ($("statusPending")) $("statusPending").textContent = String(Math.max(0, totalTiendas - completeCount));
   if ($("statusDateCaption")) $("statusDateCaption").textContent = `Desde ${dashboardStartDate} hasta ${dashboardEndDate}`;
-  if ($("dailyTableCaption")) $("dailyTableCaption").textContent = `Conteo mÃ¡s reciente por tienda en el perÃ­odo`;
+  if ($("dailyTableCaption")) $("dailyTableCaption").textContent = `Conteo más reciente por tienda en el período`;
   if ($("dashEyebrow")) {
     $("dashEyebrow").textContent = selectedRegionId
-      ? `VISTA ${state.regions.find((region) => String(region.id) === String(selectedRegionId))?.name || "REGIONAL"} Â· ${totalTiendas} TIENDAS`
-      : `VISTA NACIONAL Â· ${totalTiendas} TIENDAS`;
+      ? `VISTA ${state.regions.find((region) => String(region.id) === String(selectedRegionId))?.name || "REGIONAL"} · ${totalTiendas} TIENDAS`
+      : `VISTA NACIONAL · ${totalTiendas} TIENDAS`;
   }
 
   const dashboardTable = $("dashboardTable");
@@ -1237,16 +1237,16 @@ window.refreshDashboardIndicators = async () => {
         const cuts = report ? getClientCountCuts(report.answers_json || {}) : null;
         const regionName = state.regions.find(
           (region) => String(region.id) === String(store.region_id)
-        )?.name || "â€”";
+        )?.name || "—";
         return `
           <tr>
             <td><strong>${store.name}</strong></td>
             <td>${regionName}</td>
-            <td>${cuts ? formatNum(cuts.c12) : "â€”"}</td>
-            <td>${cuts ? formatNum(cuts.c15) : "â€”"}</td>
-            <td>${cuts ? formatNum(cuts.c18) : "â€”"}</td>
-            <td>${cuts ? formatNum(cuts.c22) : "â€”"}</td>
-            <td><strong>${cuts ? formatNum(cuts.total) : "â€”"}</strong></td>
+            <td>${cuts ? formatNum(cuts.c12) : "—"}</td>
+            <td>${cuts ? formatNum(cuts.c15) : "—"}</td>
+            <td>${cuts ? formatNum(cuts.c18) : "—"}</td>
+            <td>${cuts ? formatNum(cuts.c22) : "—"}</td>
+            <td><strong>${cuts ? formatNum(cuts.total) : "—"}</strong></td>
             <td><span class="status-tag ${report ? "success" : ""}">${report ? "Reportado" : "Pendiente"}</span></td>
           </tr>`;
       })
@@ -1281,7 +1281,7 @@ window.refreshDashboardIndicators = async () => {
       .map(([regionId, counts]) => {
         const regionName = state.regions.find(
           (region) => String(region.id) === regionId
-        )?.name || `RegiÃ³n ${regionId}`;
+        )?.name || `Región ${regionId}`;
         return `<div class="region-row"><span>${regionName}</span><strong>${counts.reported} / ${counts.stores}</strong></div>`;
       })
       .join("") || '<small>Sin tiendas en el filtro seleccionado.</small>';
@@ -1299,10 +1299,10 @@ window.refreshDashboardIndicators = async () => {
       : "Sin arqueo";
   }
   if ($("dashArqStatus")) {
-    $("dashArqStatus").textContent = arqOpen.length === 0 ? "Visual al dÃ­a" : `${arqOpen.length} en visual`;
+    $("dashArqStatus").textContent = arqOpen.length === 0 ? "Visual al día" : `${arqOpen.length} en visual`;
   }
 
-  // 3. Control final: Hurtos y RecuperaciÃ³n (HUR-REG + REC-FIN)
+  // 3. Control final: Hurtos y Recuperación (HUR-REG + REC-FIN)
   const hurRows = rows.filter(
     (r) => r.template_id === idByCode["HUR-REG"] && visibleIds.has(Number(r.store_id))
   );
@@ -1362,23 +1362,23 @@ window.refreshDashboardIndicators = async () => {
   if ($("dashTopTheftStore")) {
     $("dashTopTheftStore").textContent = topCasesEntry
       ? storeMap.get(topCasesEntry[0]) || `Tienda ${topCasesEntry[0]}`
-      : "â€”";
+      : "—";
   }
   if ($("dashTopTheftCount")) {
     $("dashTopTheftCount").textContent = topCasesEntry
-      ? `${formatNum(topCasesEntry[1])} casos en el perÃ­odo`
-      : "Tienda con mÃ¡s casos en el perÃ­odo";
+      ? `${formatNum(topCasesEntry[1])} casos en el período`
+      : "Tienda con más casos en el período";
   }
 
   if ($("dashTopRecoveryStore")) {
     $("dashTopRecoveryStore").textContent = topRecEntry
       ? storeMap.get(topRecEntry[0]) || `Tienda ${topRecEntry[0]}`
-      : "â€”";
+      : "—";
   }
   if ($("dashTopRecoveryAmount")) {
     $("dashTopRecoveryAmount").textContent = topRecEntry
       ? `$${topRecEntry[1].toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} recuperados`
-      : "Tienda con mÃ¡s recuperaciones en el perÃ­odo";
+      : "Tienda con más recuperaciones en el período";
   }
 };
 
@@ -1455,19 +1455,19 @@ window.refreshAfluencia = async () => {
 
   const busiest = Array.from(totalsByStore.entries()).sort((left, right) => right[1] - left[1])[0];
   if ($("busiestStore")) {
-    $("busiestStore").textContent = busiest ? storeMap.get(busiest[0]) || `Tienda ${busiest[0]}` : "â€”";
+    $("busiestStore").textContent = busiest ? storeMap.get(busiest[0]) || `Tienda ${busiest[0]}` : "—";
   }
   if ($("busiestCount")) {
     $("busiestCount").textContent = busiest
-      ? `${formatNum(busiest[1])} clientes en el perÃ­odo`
-      : "Sin reportes en el perÃ­odo";
+      ? `${formatNum(busiest[1])} clientes en el período`
+      : "Sin reportes en el período";
   }
 
   const groupTitle = {
-    day: "Total de clientes por dÃ­a",
+    day: "Total de clientes por día",
     week: "Total de clientes por semana",
     month: "Total de clientes por mes",
-  }[state.afluenciaGroup] || "Total de clientes por dÃ­a";
+  }[state.afluenciaGroup] || "Total de clientes por día";
   if ($("afluenciaChartTitle")) $("afluenciaChartTitle").textContent = groupTitle;
   if ($("storeTableTitle")) {
     $("storeTableTitle").textContent = storeId ? "Tienda seleccionada" : "Por tienda";
@@ -1576,6 +1576,41 @@ async function bootstrapSession(session) {
 }
 
 function bindEvents() {
+  const bindFormTabs = (attribute, panels, refreshFunction) => {
+    const buttons = document.querySelectorAll(`[${attribute}]`);
+    buttons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const selectedTab = button.getAttribute(attribute);
+        if (!selectedTab || !panels[selectedTab]) return;
+
+        buttons.forEach((tabButton) => {
+          const active = tabButton === button;
+          tabButton.classList.toggle("active", active);
+          tabButton.setAttribute("aria-pressed", String(active));
+        });
+
+        Object.entries(panels).forEach(([tabName, panelId]) => {
+          const panel = $(panelId);
+          if (panel) panel.style.display = tabName === selectedTab ? "" : "none";
+        });
+
+        const refresh = window[refreshFunction];
+        if (typeof refresh === "function") refresh();
+      });
+    });
+  };
+
+  bindFormTabs(
+    "data-arqueo-tab",
+    { recepcion: "arqueoTabRecepcion", visual: "arqueoTabVisual" },
+    "refreshArqueosModule"
+  );
+  bindFormTabs(
+    "data-valija-tab",
+    { retiro: "valijaTabRetiro", entrega: "valijaTabEntrega" },
+    "refreshValijasModule"
+  );
+
   document.querySelectorAll(".nav-link").forEach((btn) => {
     btn.addEventListener("click", () => {
       switchPage(btn.dataset.page, btn.dataset.template || "");
@@ -1676,7 +1711,7 @@ function bindEvents() {
 
     const bs = Number($("cfBs")?.value || 0);
     const rate = Number($("cfRate")?.value || state.bcvRate || 0);
-    if (rate <= 0) return showToast("Indica una tasa BCV vÃ¡lida.");
+    if (rate <= 0) return showToast("Indica una tasa BCV válida.");
     const usd = Number((bs / rate).toFixed(2));
 
     const { data: tpl, error: tplErr } = await sb
@@ -1686,7 +1721,7 @@ function bindEvents() {
       .maybeSingle();
 
     if (tplErr || !tpl?.id) {
-      return showToast("No se encontrÃ³ la plantilla REC-FIN en Supabase.");
+      return showToast("No se encontró la plantilla REC-FIN en Supabase.");
     }
 
     const answers = {
@@ -1760,7 +1795,7 @@ function bindEvents() {
     const needsStore = role === "supervisor" || role === "operator";
     const region_id = needsRegion ? $("editUserRegion").value || null : null;
     const store_id = needsStore ? Number($("editUserStore").value || 0) : null;
-    if (needsRegion && !region_id) return showToast("Selecciona la regiÃ³n de la cuenta.");
+    if (needsRegion && !region_id) return showToast("Selecciona la región de la cuenta.");
     if (needsStore && !store_id) return showToast("Selecciona la tienda de la cuenta.");
     const currentUser = state.profiles.find(
       (profile) => profile.id === $("editUserSelect").value
@@ -1770,7 +1805,7 @@ function bindEvents() {
       (currentUser.role !== role ||
         String(currentUser.region_id || "") !== String(region_id || "") ||
         String(currentUser.store_id || "") !== String(store_id || "")) &&
-      !window.confirm(`Vas a cambiar el rol o el alcance de ${currentUser.username}. Â¿Continuar?`)
+      !window.confirm(`Vas a cambiar el rol o el alcance de ${currentUser.username}. ¿Continuar?`)
     ) {
       return;
     }
@@ -1805,7 +1840,7 @@ function bindEvents() {
     const internal_tank_l = Number($("storeEditInternal").value);
     const external_tank_l = Number($("storeEditExternal").value);
     if (!storeId || !name || !region_id) {
-      return showToast("Selecciona la tienda, el nombre y la regiÃ³n.");
+      return showToast("Selecciona la tienda, el nombre y la región.");
     }
     if (
       !Number.isFinite(internal_tank_l) ||
@@ -1813,7 +1848,7 @@ function bindEvents() {
       !Number.isFinite(external_tank_l) ||
       external_tank_l < 0
     ) {
-      return showToast("Las capacidades deben ser nÃºmeros vÃ¡lidos de cero o mÃ¡s.");
+      return showToast("Las capacidades deben ser números válidos de cero o más.");
     }
     const currentStore = state.visibleStores.find(
       (store) => Number(store.id) === storeId
@@ -1822,7 +1857,7 @@ function bindEvents() {
       currentStore &&
       String(currentStore.region_id) !== String(region_id) &&
       !window.confirm(
-        `Cambiar la regiÃ³n de ${currentStore.name} modifica quÃ© coordinadores pueden verla. Â¿Continuar?`
+        `Cambiar la región de ${currentStore.name} modifica qué coordinadores pueden verla. ¿Continuar?`
       )
     ) {
       return;
@@ -1835,7 +1870,7 @@ function bindEvents() {
       .select("id")
       .maybeSingle();
     if (error) return showToast("Error guardando tienda: " + error.message);
-    if (!updatedStore) return showToast("No se pudo actualizar la tienda con tu sesiÃ³n actual.");
+    if (!updatedStore) return showToast("No se pudo actualizar la tienda con tu sesión actual.");
 
     await loadCatalogs();
     await Promise.all([loadFuelLogs(), loadScheduleModule(), loadControlFinalModule()]);
@@ -1971,7 +2006,7 @@ function bindEvents() {
   updateCfUsdPreview();
 }
 
-/* === MÃ“DULO DINÃMICO: FORMATOS OPERATIVOS (SUPABASE) === */
+/* === MÓDULO DINÁMICO: FORMATOS OPERATIVOS (SUPABASE) === */
 (() => {
   const TARGET_CODES = ["CLI-CNT", "HUR-REG", "CON-REG"];
   let templatesCache = [];
@@ -2027,7 +2062,7 @@ function bindEvents() {
 
     const text = `${field?.key || ""} ${field?.label || ""}`.toLowerCase();
     if (text.includes("12:00") || (field?.type === "number" && index === 0)) {
-      return "CORTE 12:00 (MEDIODÃA)";
+      return "CORTE 12:00 (MEDIODÍA)";
     }
     if (text.includes("03:00") || text.includes("15:00") || text.includes("3:00") || (field?.type === "number" && index === 1)) {
       return "CORTE 15:00";
@@ -2039,7 +2074,7 @@ function bindEvents() {
       return "CORTE 22:00";
     }
     if (isMidnightOptionalField(tplCode, field, index, totalFields)) {
-      return "CORTE 00:00 (SOLO TIENDAS CIERRE TARDÃO Â· 0 SI NO APLICA)";
+      return "CORTE 00:00 (SOLO TIENDAS CIERRE TARDÍO · 0 SI NO APLICA)";
     }
     return raw;
   }
@@ -2051,9 +2086,9 @@ function bindEvents() {
     const metaEl = document.getElementById("activeTemplateMeta");
     const summaryTitleEl = document.getElementById("summaryPanelTitle");
 
-    if (eyebrowEl) eyebrowEl.textContent = metaCfg.eyebrow || "FORMULARIOS OPERATIVOS Â· SUPABASE";
+    if (eyebrowEl) eyebrowEl.textContent = metaCfg.eyebrow || "FORMULARIOS OPERATIVOS · SUPABASE";
     if (titleEl) titleEl.textContent = metaCfg.title || tpl.name || tpl.code;
-    if (metaEl) metaEl.textContent = metaCfg.subtitle || `CÃ³digo: ${tpl.code} Â· CategorÃ­a: ${tpl.category || "Operativo"}`;
+    if (metaEl) metaEl.textContent = metaCfg.subtitle || `Código: ${tpl.code} · Categoría: ${tpl.category || "Operativo"}`;
     if (summaryTitleEl) summaryTitleEl.textContent = metaCfg.summaryTitle || "Resumen por tienda";
   }
 
@@ -2073,6 +2108,8 @@ function bindEvents() {
       .map((f, idx) => {
         const isMidnightOpt = isMidnightOptionalField(tpl.code, f, idx, fields.length);
         const req = isMidnightOpt ? "" : "required";
+        const wideField = /observ|coment|detalle|descrip/i.test(`${f.key} ${f.label || ""}`);
+        const fieldClass = `field-label${wideField ? " dynamic-field-wide" : ""}`;
         const defVal =
           f.default !== undefined && f.default !== null
             ? `value="${f.default}"`
@@ -2088,7 +2125,7 @@ function bindEvents() {
             ? f.options
             : ["Retiro Parcial", "Cierre Valija"];
           return `
-            <label class="field-label">
+            <label class="${fieldClass}">
               <span>${(f.label || f.key).toUpperCase()}</span>
               <select name="${f.key}" required>
                 ${opts.map((o) => `<option value="${o}">${o}</option>`).join("")}
@@ -2096,7 +2133,7 @@ function bindEvents() {
             </label>`;
         }
         return `
-          <label class="field-label">
+          <label class="${fieldClass}">
             <span>${labelText}</span>
             <input type="${inputType}" name="${f.key}" ${req} ${defVal} ${step} />
           </label>`;
@@ -2180,7 +2217,7 @@ function bindEvents() {
     if (meta) meta.textContent = `${rows.length} tiendas con reporte en ${tpl.code}`;
 
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="7">Sin registros en ${tpl.code} aÃºn.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7">Sin registros en ${tpl.code} aún.</td></tr>`;
       return;
     }
 
@@ -2215,7 +2252,7 @@ function bindEvents() {
       activeCode = current.code;
       renderFields(current);
       setActiveNav("registros", activeCode);
-      setStatusNotice(`Conectado Â· ${templatesCache.length} formatos cargados.`);
+      setStatusNotice(`Conectado · ${templatesCache.length} formatos cargados.`);
       await loadClientCountsByStore();
     } else {
       setStatusNotice("No se encontraron plantillas activas en form_templates.", true);
@@ -2273,7 +2310,7 @@ function bindEvents() {
         }
 
         showToast(`Reporte ${tpl.code} guardado.`);
-        setStatusNotice(`Ãšltimo envÃ­o guardado en ${tpl.code}.`);
+        setStatusNotice(`Último envío guardado en ${tpl.code}.`);
         form.reset();
         await loadClientCountsByStore();
         if (typeof window.refreshDashboardIndicators === "function") {
