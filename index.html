@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=15" />
+    <link rel="stylesheet" href="./styles.css?v=16" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -83,7 +83,7 @@
             <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span> Resumen</button>
             <button class="nav-link" data-page="afluencia"><span class="nav-icon">↗</span> Afluencia de clientes</button>
             <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
-            <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Reporte de pernocta</button>
+            <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Ronda perimetral</button>
 
             <div class="sidebar-group-label">Formatos activos (5)</div>
             <button class="nav-link" data-page="registros" data-template="CLI-CNT"><span class="nav-icon">＋</span> Conteo de clientes</button>
@@ -464,13 +464,53 @@
             </div>
           </section>
 
-          <section class="page placeholder-page" id="page-pernocta"><div class="placeholder-icon">⌂</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Reporte de pernocta</h1><p>Pendiente de implementar.</p></section>
+          <section class="page" id="page-pernocta">
+            <div class="page-heading">
+              <div>
+                <p class="eyebrow">SEGURIDAD FÍSICA · VERIFICACIÓN EXTERNA</p>
+                <h1>Ronda perimetral</h1>
+                <p class="subtitle">Carga fotografías de todas las partes externas para confirmar que están sin novedad.</p>
+              </div>
+              <span class="status-tag success">Evidencia fotográfica</span>
+            </div>
+            <div class="formats-grid">
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Registrar inspección externa</h2><p>Frente, laterales, accesos y perímetro</p></div></div>
+                <form id="rondaExternaForm">
+                  <label class="field-label">TIENDA<select id="rondaStore" required></select></label>
+                  <div class="schedule-time-fields">
+                    <label class="field-label">RESPONSABLE DE RONDA<input id="rondaGuard" type="text" required /></label>
+                    <label class="field-label">CONDICIÓN GENERAL
+                      <select id="rondaStatus" required>
+                        <option value="sin_novedad">Sin novedad</option>
+                        <option value="con_novedad">Con novedad</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label class="field-label">FOTOS EXTERNAS (MÚLTIPLE)<input id="rondaPhotos" type="file" accept="image/*" capture="environment" multiple required /></label>
+                  <div id="rondaPreviewGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;margin-bottom:12px;"></div>
+                  <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="rondaNotes" type="text" placeholder="Ej. Fachada, portón y andén sin novedad" /></label>
+                  <button class="button button-primary full-width" type="submit">Guardar ronda con fotos</button>
+                </form>
+              </article>
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Últimas rondas externas</h2><p>Historial de evidencias cargadas</p></div></div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>Tienda</th><th>Responsable</th><th>Estado</th><th>Fotos</th></tr></thead>
+                    <tbody id="rondaTable"><tr><td colspan="4">Sin rondas registradas aún.</td></tr></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </section>
+
           <section class="page placeholder-page" id="page-historial"><div class="placeholder-icon">▤</div><p class="eyebrow">MÓDULO PROPUESTO</p><h1>Historial y exportaciones</h1><p>Pendiente de implementar.</p></section>
         </main>
       </div>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js?v=15"></script>
+    <script src="./app.js?v=16"></script>
   </body>
 </html>
