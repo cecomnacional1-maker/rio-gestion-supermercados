@@ -134,6 +134,9 @@ function switchPage(pageId, templateCode = "") {
   if (pageId === "arqueos" && typeof window.refreshArqueosModule === "function") {
     window.refreshArqueosModule();
   }
+  if (pageId === "pernocta" && typeof window.refreshRondasModule === "function") {
+    window.refreshRondasModule();
+  }
   if (pageId === "dashboard" && typeof window.refreshDashboardIndicators === "function") {
     window.refreshDashboardIndicators();
   }
@@ -476,6 +479,9 @@ async function bootstrapSession(session) {
     }
     if (typeof window.refreshArqueosModule === "function") {
       await window.refreshArqueosModule();
+    }
+    if (typeof window.refreshRondasModule === "function") {
+      window.refreshRondasModule();
     }
   } finally {
     bootstrapping = false;
@@ -1374,6 +1380,120 @@ function bindEvents() {
   };
 
   document.addEventListener("DOMContentLoaded", bindValijas);
+})();
+
+/* === MÓDULO RONDA PERIMETRAL (EVIDENCIA FOTOGRÁFICA EXTERNA) === */
+(() => {
+  const BUCKET = "evidencias-rondas";
+  const localRondas = [];
+  let pendingFiles = [];
+
+  function fillRondaStores() {
+    const sel = document.getElementById("rondaStore");
+    if (!sel) return;
+    const list = state.visibleStores?.length ? state.visibleStores : state.stores || [];
+    sel.innerHTML = list.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
+  }
+
+  function renderRondaTable() {
+    const tbody = document.getElementById("rondaTable");
+    if (!tbody) return;
+    if (!localRondas.length) {
+      tbody.innerHTML = '<tr><td colspan="4">Sin rondas registradas aún.</td></tr>';
+      return;
+    }
+    const storeName = (id) => (state.stores || []).find((s) => String(s.id) === String(id))?.name || `Tienda ${id}`;
+    tbody.innerHTML = localRondas
+      .map((r) => {
+        const thumbs = (r.urls || [])
+          .slice(0, 3)
+          .map((u) => `<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Evidencia" style="width:38px;height:38px;object-fit:cover;border-radius:6px;margin-right:4px" /></a>`)
+          .join("");
+        const badge = r.status === "sin_novedad" ? "Sin novedad" : "Con novedad";
+        const cls = r.status === "sin_novedad" ? "success" : "";
+        return `<tr>
+          <td><strong>${storeName(r.store_id)}</strong></td>
+          <td>${r.guard}</td>
+          <td><span class="status-tag ${cls}">${badge}</span></td>
+          <td>${thumbs || `${r.count} foto(s)`}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  function bindRondas() {
+    const input = document.getElementById("rondaPhotos");
+    const preview = document.getElementById("rondaPreviewGrid");
+    const form = document.getElementById("rondaExternaForm");
+    if (!form || form.dataset.bound) return;
+    form.dataset.bound = "1";
+
+    document.querySelector('.nav-link[data-page="pernocta"]')?.addEventListener("click", () => {
+      fillRondaStores();
+      renderRondaTable();
+    });
+
+    input?.addEventListener("change", () => {
+      pendingFiles = Array.from(input.files || []);
+      if (!preview) return;
+      preview.innerHTML = pendingFiles
+        .map((file) => {
+          const url = URL.createObjectURL(file);
+          return `<img src="${url}" alt="${file.name}" style="width:100%;height:76px;object-fit:cover;border-radius:8px;border:1px solid #cbd5d8" />`;
+        })
+        .join("");
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!pendingFiles.length) return showToast("Selecciona al menos una foto externa.");
+
+      const store_id = document.getElementById("rondaStore").value;
+      const guard = document.getElementById("rondaGuard").value.trim();
+      const status = document.getElementById("rondaStatus").value;
+      const notes = document.getElementById("rondaNotes").value.trim();
+      const urls = [];
+      let uploadedToStorage = false;
+
+      for (const file of pendingFiles) {
+        const path = `${store_id}/${Date.now()}_${file.name.replace(/\s+/g, "_")}`;
+        const { error: upErr } = await sb.storage.from(BUCKET).upload(path, file, { upsert: false });
+        if (!upErr) {
+          uploadedToStorage = true;
+          const { data: pub } = sb.storage.from(BUCKET).getPublicUrl(path);
+          if (pub?.publicUrl) urls.push(pub.publicUrl);
+        } else {
+          urls.push(URL.createObjectURL(file));
+        }
+      }
+
+      localRondas.unshift({
+        store_id,
+        guard,
+        status,
+        notes,
+        count: pendingFiles.length,
+        urls,
+      });
+
+      form.reset();
+      pendingFiles = [];
+      if (preview) preview.innerHTML = "";
+      renderRondaTable();
+      showToast(
+        uploadedToStorage
+          ? "Ronda perimetral guardada con evidencias."
+          : "Ronda cargada en vista previa (crea el bucket evidencias-rondas en Supabase para persistencia)."
+      );
+    });
+  }
+
+  window.refreshRondasModule = () => {
+    fillRondaStores();
+    renderRondaTable();
+  };
+
+  document.addEventListener("DOMContentLoaded", bindRondas);
 })();
 
 sb.auth.onAuthStateChange((event, session) => {
