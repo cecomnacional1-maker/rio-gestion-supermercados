@@ -78,9 +78,6 @@ function getActorName() {
     "Usuario"
   );
 }
-const presenceHeader = $("userPresenceHeader");
-if (presenceHeader) presenceHeader.style.display = role === "admin" ? "" : "none";
-
 async function getValidAccessToken() {
   const { data: sessData } = await sb.auth.getSession();
   const session = sessData?.session;
@@ -464,6 +461,8 @@ function applyRolePermissions() {
   const showUsers = ["admin", "coordinator", "supervisor"].includes(role);
   const usersNav = document.querySelector('.nav-link[data-page="usuarios"]');
   if (usersNav) usersNav.style.display = showUsers ? "" : "none";
+  const presenceHeader = $("userPresenceHeader");
+  if (presenceHeader) presenceHeader.style.display = role === "admin" ? "" : "none";
 
   if (role === "operator") {
     ["dashboard", "afluencia", "pernocta", "historial"].forEach((p) => {
