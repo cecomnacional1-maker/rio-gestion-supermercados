@@ -36,15 +36,18 @@ const state = {
   historyDownloadUrl: "",
   rondaRows: [],
   operationEventRows: [],
+  receptionRows: [],
 };
 
 const ROLE_LABELS = {
   admin: "Administrador Nacional",
   cecom: "CECOM Nacional",
+  cecom_operator: "Operador CECOM",
   manager: "Gerente Nacional",
   coordinator: "Coordinador Regional",
   supervisor: "Supervisor de Tienda",
   operator: "Operador",
+  inspector: "Inspector",
 };
 
 const DEFAULT_POSITIONS = ["Supervisor PCP", "Operador CECOM", "Inspector PCP"];
@@ -398,6 +401,14 @@ function switchPage(pageId, templateCode = "") {
     pageId = "dashboard";
     templateCode = "";
   }
+  const restrictedPages = {
+    cecom_operator: ["recepcion", "gasoil", "horarios", "historial", "pernocta"],
+    inspector: ["recepcion"],
+  }[state.profile?.role];
+  if (restrictedPages && !restrictedPages.includes(pageId)) {
+    pageId = "recepcion";
+    templateCode = "";
+  }
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
   const target = $(`page-${pageId}`);
   if (target) target.classList.add("active");
@@ -435,6 +446,293 @@ function switchPage(pageId, templateCode = "") {
     loadHistoryModule();
     if (state.profile.role === "admin") loadOperationalArchives();
   }
+  if (pageId === "recepcion") loadReceptionModule();
+}
+
+function setReceptionTab(tabName) {
+  const allowedTabs = state.profile?.role === "inspector"
+    ? ["new"]
+    : ["summary", "new", "gate", "history"];
+  if (!allowedTabs.includes(tabName)) return;
+  document.querySelectorAll("[data-reception-tab]").forEach((button) => {
+    const active = button.dataset.receptionTab === tabName;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  document.querySelectorAll(".reception-panel").forEach((panel) => {
+    const active = panel.id === `reception-${tabName}`;
+    panel.classList.toggle("active", active);
+    panel.hidden = !active;
+  });
+}
+
+function escapeReceptionHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function receptionStageLabel(stage) {
+  return { gate: "En portón", dock: "En muelle", exit: "Salida" }[stage] || stage || "—";
+}
+
+function renderReceptionModule() {
+  const rows = state.receptionRows;
+  const openRows = rows.filter((row) => row.status === "active");
+  const exitedRows = rows.filter((row) => row.stage === "exit");
+  const completedDockTimes = exitedRows
+    .filter((row) => row.dock_at && row.exit_at)
+    .map((row) => (new Date(row.exit_at) - new Date(row.dock_at)) / 60000)
+    .filter((minutes) => Number.isFinite(minutes) && minutes >= 0);
+  const averageMinutes = completedDockTimes.length
+    ? Math.round(completedDockTimes.reduce((sum, value) => sum + value, 0) / completedDockTimes.length)
+    : null;
+
+  $("receptionAtGate").textContent = String(openRows.filter((row) => row.stage === "gate").length);
+  $("receptionAtDock").textContent = String(openRows.filter((row) => row.stage === "dock").length);
+  $("receptionExits").textContent = String(exitedRows.length);
+  $("receptionAverageDock").textContent = averageMinutes == null ? "—" : `${averageMinutes} min`;
+
+  const storeById = new Map(state.visibleStores.map((store) => [String(store.id), store]));
+  const summaryCounts = new Map();
+  rows.forEach((row) => {
+    const key = String(row.store_id);
+    const count = summaryCounts.get(key) || { total: 0, gate: 0, dock: 0, exit: 0 };
+    count.total += 1;
+    if (row.status === "active" && row.stage === "gate") count.gate += 1;
+    if (row.status === "active" && row.stage === "dock") count.dock += 1;
+    if (row.stage === "exit") count.exit += 1;
+    summaryCounts.set(key, count);
+  });
+  const summaryTable = $("receptionSummaryTable");
+  if (summaryTable) {
+    summaryTable.innerHTML = state.visibleStores.map((store) => {
+      const count = summaryCounts.get(String(store.id)) || { total: 0, gate: 0, dock: 0, exit: 0 };
+      const region = state.regions.find((item) => String(item.id) === String(store.region_id));
+      return `<tr><td>${escapeReceptionHtml(store.name)}</td><td>${escapeReceptionHtml(region?.name || "—")}</td><td>${count.total}</td><td>${count.gate}</td><td>${count.dock}</td><td>${count.exit}</td></tr>`;
+    }).join("") || '<tr><td colspan="6">No hay ubicaciones dentro de tu alcance.</td></tr>';
+  }
+
+  const queueTable = $("receptionQueueTable");
+  if (queueTable) {
+    const queueRows = openRows.filter((row) => ["gate", "dock"].includes(row.stage));
+    queueTable.innerHTML = queueRows.map((row) => {
+      const store = storeById.get(String(row.store_id));
+      const nextStage = row.stage === "gate" ? "dock" : "exit";
+      const actionLabel = row.stage === "gate" ? "Pasar a muelle" : "Registrar salida";
+      const invoiceCell = row.stage === "dock"
+        ? `<input class="reception-inline-input" data-reception-invoice="${escapeReceptionHtml(row.id)}" value="${escapeReceptionHtml(row.invoice_number || "")}" maxlength="100" aria-label="Factura de ${escapeReceptionHtml(row.unit)}">`
+        : escapeReceptionHtml(row.invoice_number || "—");
+      return `<tr>
+        <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
+        <td>${escapeReceptionHtml(store?.name || "—")}</td>
+        <td>${escapeReceptionHtml(row.provider)}</td>
+        <td>${escapeReceptionHtml(row.unit)}</td>
+        <td>${escapeReceptionHtml(row.driver)}</td>
+        <td>${invoiceCell}</td>
+        <td>${receptionStageLabel(row.stage)}</td>
+        <td><button class="button button-soft" type="button" data-reception-advance="${escapeReceptionHtml(row.id)}" data-next-stage="${nextStage}">${actionLabel}</button></td>
+      </tr>`;
+    }).join("") || '<tr><td colspan="8">No hay unidades esperando en portón o muelle.</td></tr>';
+  }
+
+  const historyTable = $("receptionHistoryTable");
+  if (historyTable) {
+    historyTable.innerHTML = [...rows].reverse().map((row) => {
+      const store = storeById.get(String(row.store_id));
+      return `<tr>
+        <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
+        <td>${escapeReceptionHtml(store?.name || "—")}</td>
+        <td>${escapeReceptionHtml(row.provider)}</td>
+        <td>${escapeReceptionHtml(row.unit)}</td>
+        <td>${escapeReceptionHtml([row.driver, row.driver_identity].filter(Boolean).join(" · "))}</td>
+        <td>${escapeReceptionHtml(row.invoice_number || "—")}</td>
+        <td>${escapeReceptionHtml(row.seals || "—")}</td>
+        <td>${escapeReceptionHtml(receptionStageLabel(row.stage))}${row.status === "cancelled" ? " · Anulado" : ""}</td>
+        <td>${escapeReceptionHtml(row.created_by_name || "—")}</td>
+      </tr>`;
+    }).join("") || '<tr><td colspan="9">No hay operaciones para el período seleccionado.</td></tr>';
+  }
+}
+
+async function loadReceptionModule() {
+  if (!state.profile) return;
+  const role = state.profile.role;
+  const inspector = role === "inspector";
+  document.querySelectorAll("[data-reception-tab]").forEach((button) => {
+    button.hidden = inspector && button.dataset.receptionTab !== "new";
+  });
+  if (inspector) {
+    setReceptionTab("new");
+    const storeSelect = $("receptionEntryStore");
+    if (storeSelect) {
+      storeSelect.value = String(state.profile.store_id || "");
+      storeSelect.disabled = true;
+    }
+    $("receptionActor").value = getActorName();
+    $("receptionStatus").textContent = "Como inspector, solo puedes registrar llegadas en la tienda asignada.";
+    state.receptionRows = [];
+    return;
+  }
+
+  const fromDate = $("receptionDateFrom");
+  const toDate = $("receptionDateTo");
+  if (fromDate && !fromDate.value) fromDate.value = todayISO();
+  if (toDate && !toDate.value) toDate.value = todayISO();
+  const status = $("receptionStatus");
+  status.textContent = "Consultando operaciones...";
+  const regionId = $("receptionRegionFilter")?.value || "";
+  const selectedStoreId = $("receptionStoreFilter")?.value || "";
+  const stores = getStoresForRegion(regionId).filter(
+    (store) => !selectedStoreId || String(store.id) === selectedStoreId
+  );
+  if (!stores.length) {
+    state.receptionRows = [];
+    renderReceptionModule();
+    status.textContent = "No hay ubicaciones dentro del alcance seleccionado.";
+    return;
+  }
+
+  const rows = [];
+  const pageSize = 1000;
+  let loadError = null;
+  for (let offset = 0; ; offset += pageSize) {
+    let query = sb
+      .from("reception_movements")
+      .select("id, store_id, provider, unit, driver, driver_identity, invoice_number, seals, observations, status, stage, gate_at, dock_at, exit_at, created_at, created_by_name")
+      .in("store_id", stores.map((store) => store.id))
+      .order("created_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    if (fromDate?.value) {
+      query = query.gte("created_at", new Date(`${fromDate.value}T00:00:00`).toISOString());
+    }
+    if (toDate?.value) {
+      query = query.lte("created_at", new Date(`${toDate.value}T23:59:59.999`).toISOString());
+    }
+    const { data, error } = await query;
+    if (error) {
+      loadError = error;
+      break;
+    }
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  if (loadError) {
+    state.receptionRows = [];
+    renderReceptionModule();
+    status.textContent = `No se pudieron cargar las operaciones: ${loadError.message}`;
+    return;
+  }
+  state.receptionRows = rows;
+  renderReceptionModule();
+  status.textContent = `${state.receptionRows.length} operación(es) en el período seleccionado.`;
+}
+
+async function submitReceptionMovement(event) {
+  event.preventDefault();
+  const storeId = Number($("receptionEntryStore")?.value || 0);
+  if (!storeId || !state.visibleStores.some((store) => Number(store.id) === storeId)) {
+    return showToast("Selecciona una ubicación dentro de tu alcance.");
+  }
+  const submitButton = event.currentTarget.querySelector('button[type="submit"]');
+  if (submitButton) submitButton.disabled = true;
+  try {
+    const { error } = await sb.from("reception_movements").insert({
+      store_id: storeId,
+      provider: $("receptionProvider").value.trim(),
+      unit: $("receptionUnit").value.trim(),
+      driver: $("receptionDriver").value.trim(),
+      driver_identity: $("receptionDriverIdentity").value.trim(),
+      invoice_number: $("receptionInvoice").value.trim() || null,
+      seals: $("receptionSeals").value.trim() || null,
+      observations: $("receptionNotes").value.trim() || null,
+    });
+    if (error) throw error;
+    showToast("Llegada registrada en portón.");
+    event.currentTarget.reset();
+    $("receptionActor").value = getActorName();
+    if (["cecom_operator", "inspector"].includes(state.profile?.role)) {
+      $("receptionEntryStore").value = String(state.profile.store_id);
+      $("receptionEntryStore").disabled = true;
+    }
+    setReceptionTab(state.profile?.role === "inspector" ? "new" : "gate");
+    await loadReceptionModule();
+  } catch (error) {
+    showToast(`Error registrando la llegada: ${error.message}`);
+  } finally {
+    if (submitButton) submitButton.disabled = false;
+  }
+}
+
+async function advanceReceptionMovement(movementId, nextStage) {
+  const current = state.receptionRows.find((row) => String(row.id) === String(movementId));
+  if (!current) return showToast("La operación ya no está disponible. Actualiza la lista.");
+  if (!["dock", "gate"].includes(current.stage) ||
+      (current.stage === "gate" && nextStage !== "dock") ||
+      (current.stage === "dock" && nextStage !== "exit")) {
+    return showToast("La operación ya cambió de etapa. Actualiza la lista.");
+  }
+  const update = { stage: nextStage };
+  if (nextStage === "exit") {
+    const invoice = document.querySelector(`[data-reception-invoice="${CSS.escape(String(movementId))}"]`)?.value.trim();
+    if (!invoice) return showToast("Registra el número de factura antes de dar salida.");
+    update.invoice_number = invoice;
+  }
+  const { data, error } = await sb
+    .from("reception_movements")
+    .update(update)
+    .eq("id", movementId)
+    .eq("stage", current.stage)
+    .eq("status", "active")
+    .select("id");
+  if (error) return showToast(`No se pudo avanzar la operación: ${error.message}`);
+  if (!data?.length) return showToast("La operación cambió o no tienes permiso. Actualiza la lista.");
+  showToast(nextStage === "dock" ? "Unidad recibida en muelle." : "Salida registrada.");
+  await loadReceptionModule();
+}
+
+function exportReceptionCsv() {
+  const columns = [
+    ["created_at", "Ingreso"],
+    ["store", "Ubicación"],
+    ["provider", "Proveedor"],
+    ["unit", "Unidad"],
+    ["driver", "Chofer"],
+    ["driver_identity", "Cédula"],
+    ["invoice_number", "Factura"],
+    ["seals", "Precintos"],
+    ["stage", "Etapa"],
+    ["created_by_name", "Registrado por"],
+  ];
+  const storeById = new Map(state.visibleStores.map((store) => [String(store.id), store.name]));
+  const csvCell = (value) => {
+    let text = String(value ?? "");
+    if (/^[=+\-@]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const csv = [
+    columns.map(([, label]) => csvCell(label)).join(","),
+    ...state.receptionRows.map((row) => columns.map(([key]) => {
+      const value = key === "store"
+        ? storeById.get(String(row.store_id)) || ""
+        : key === "created_at"
+          ? formatDateTime(row.created_at)
+          : key === "stage"
+            ? receptionStageLabel(row.stage)
+            : row[key];
+      return csvCell(value);
+    }).join(",")),
+  ].join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `recepcion-${todayISO()}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function canEditSchedule() {
@@ -466,7 +764,25 @@ function closeNavigationMenu() {
 
 function applyRolePermissions() {
   const role = state.profile.role;
+  document.querySelectorAll(".nav-link, .sidebar-group-label").forEach((el) => {
+    el.style.display = "";
+  });
+  document.querySelectorAll(".page").forEach((page) => page.classList.remove("active"));
+  $("page-dashboard")?.classList.add("active");
+  setActiveNav("dashboard");
   document.documentElement.dataset.role = role;
+  const personalColor = /^#[0-9a-f]{6}$/i.test(state.profile.ui_color || "")
+    ? state.profile.ui_color
+    : "";
+  if (personalColor) {
+    document.documentElement.style.setProperty("--deep", personalColor);
+    document.documentElement.style.setProperty("--teal", personalColor);
+    document.documentElement.style.setProperty("--mint", `color-mix(in srgb, ${personalColor} 12%, white)`);
+  } else {
+    document.documentElement.style.removeProperty("--deep");
+    document.documentElement.style.removeProperty("--teal");
+    document.documentElement.style.removeProperty("--mint");
+  }
   const usesVioletAdminTheme = role === "admin" && state.profile.ui_theme === "admin-violet";
   if (usesVioletAdminTheme) {
     document.documentElement.dataset.theme = "admin-violet";
@@ -493,6 +809,17 @@ function applyRolePermissions() {
   if (role === "manager") {
     document.querySelectorAll(".nav-link:not([data-page='dashboard']), .sidebar-group-label")
       .forEach((el) => { el.style.display = "none"; });
+  }
+  if (role === "cecom_operator" || role === "inspector") {
+    const allowedPages = role === "inspector"
+      ? ["recepcion"]
+      : ["recepcion", "gasoil", "horarios", "historial", "pernocta"];
+    document.querySelectorAll(".nav-link").forEach((el) => {
+      el.style.display = allowedPages.includes(el.dataset.page) ? "" : "none";
+    });
+    document.querySelectorAll(".sidebar-group-label").forEach((el) => {
+      el.style.display = "none";
+    });
   }
   const presenceHeader = $("userPresenceHeader");
   if (presenceHeader) presenceHeader.style.display = role === "admin" ? "" : "none";
@@ -555,6 +882,9 @@ function applyRolePermissions() {
   if (isMonday && ["admin", "cecom", "operator", "supervisor", "coordinator"].includes(role)) {
     $("alarmBanner")?.classList.add("show");
   }
+  if (role === "cecom_operator" || role === "inspector") {
+    switchPage("recepcion");
+  }
 }
 
 async function loadCatalogs() {
@@ -593,6 +923,12 @@ async function loadCatalogs() {
   state.regions = regions || [];
   // Keep all client-side store lookups inside the authenticated user's scope.
   state.stores = [...state.visibleStores];
+  const sidebarStatus = $("sidebarStatus");
+  if (sidebarStatus) {
+    const count = state.visibleStores.length;
+    sidebarStatus.innerHTML =
+      `<span class="online-dot"></span> Supabase · ${count} ubicación${count === 1 ? "" : "es"}`;
+  }
   populateSelects();
   populateHistoryFilters();
   populateScopedStoreFilters("rondaRegion", "rondaStoreFilter");
@@ -606,6 +942,13 @@ function getStoresForRegion(regionId = "") {
   return state.visibleStores.filter(
     (store) => String(store.region_id) === String(regionId)
   );
+}
+
+function getAssignableStoresForRole(role, regionId = "") {
+  const stores = getStoresForRegion(regionId);
+  return role === "cecom_operator"
+    ? stores.filter((store) => store.location_type === "CENDI")
+    : stores;
 }
 
 function populateScopedStoreFilters(regionSelectId, storeSelectId) {
@@ -949,6 +1292,45 @@ async function loadHistoryModule() {
             status: "Reportado",
             liters: record.available_liters ?? "",
             detail: "Reporte semanal de combustible",
+          });
+        });
+        if (!data || data.length < pageSize) break;
+      }
+    }
+
+    if (selectedModule === "all" || selectedModule === "RECEPCION") {
+      const pageSize = 1000;
+      for (let offset = 0; ; offset += pageSize) {
+        let query = sb
+          .from("reception_movements")
+          .select("store_id, provider, unit, driver, driver_identity, invoice_number, seals, stage, status, created_at, created_by_name")
+          .in("store_id", storeIds)
+          .order("created_at", { ascending: false })
+          .range(offset, offset + pageSize - 1);
+        if (fromTimestamp) query = query.gte("created_at", fromTimestamp);
+        if (toTimestamp) query = query.lte("created_at", toTimestamp);
+
+        const { data, error } = await query;
+        if (error) throw error;
+        (data || []).forEach((record) => {
+          const store = storeById.get(String(record.store_id));
+          if (!store) return;
+          resultRows.push({
+            date: record.created_at || "",
+            module: "Control de Recepción",
+            code: "RECEPCION",
+            region: regionById.get(String(store.region_id)) || "",
+            store: store.name,
+            recordedBy: record.created_by_name || "—",
+            status: `${receptionStageLabel(record.stage)}${record.status === "cancelled" ? " · Anulado" : ""}`,
+            liters: "",
+            detail: [
+              `Proveedor: ${record.provider}`,
+              `Unidad: ${record.unit}`,
+              `Chofer: ${record.driver} · ${record.driver_identity}`,
+              record.invoice_number ? `Factura: ${record.invoice_number}` : "",
+              record.seals ? `Precintos: ${record.seals}` : "",
+            ].filter(Boolean).join(" | "),
           });
         });
         if (!data || data.length < pageSize) break;
@@ -2026,7 +2408,13 @@ function populateSelects() {
     `<option value="">Todas</option>` +
     availableRegions.map((r) => `<option value="${r.id}">${r.name}</option>`).join("");
 
-  ["dashboardRegion", "regionFilter", "scheduleRegionFilter", "newRegion"].forEach((id) => {
+  [
+    "dashboardRegion",
+    "regionFilter",
+    "scheduleRegionFilter",
+    "newRegion",
+    "receptionRegionFilter",
+  ].forEach((id) => {
     const el = $(id);
     if (el) {
       el.innerHTML = regionOptions;
@@ -2046,8 +2434,16 @@ function populateSelects() {
   populateStoreFilter("dashboardStore", "dashboardRegion");
   populateStoreFilter("storeFilter", "regionFilter");
   populateStoreFilter("scheduleStoreFilter", "scheduleRegionFilter");
+  populateScopedStoreFilters("receptionRegionFilter", "receptionStoreFilter");
 
-  ["fuelStore", "staffStoreSelect", "cfStore", "newStore", "storeOperationStore"].forEach((id) => {
+  [
+    "fuelStore",
+    "staffStoreSelect",
+    "cfStore",
+    "newStore",
+    "storeOperationStore",
+    "receptionEntryStore",
+  ].forEach((id) => {
     const el = $(id);
     if (el) el.innerHTML = storeOptionsReq;
   });
@@ -2055,6 +2451,11 @@ function populateSelects() {
     const el = $(id);
     if (el) el.innerHTML = storeOptionsReq;
   });
+  setCurrentUserStoreDefault("receptionEntryStore");
+  const receptionStore = $("receptionEntryStore");
+  if (receptionStore) {
+    receptionStore.disabled = ["cecom_operator", "inspector"].includes(state.profile?.role);
+  }
   const storeEditSelect = $("storeEditSelect");
   if (storeEditSelect) {
     storeEditSelect.innerHTML = state.visibleStores
@@ -2072,7 +2473,18 @@ function populateSelects() {
   const newRole = $("newRole");
   if (newRole) {
     let roles = [];
-    if (state.profile.role === "admin") roles = ["admin", "cecom", "manager", "coordinator", "supervisor", "operator"];
+    if (state.profile.role === "admin") {
+      roles = [
+        "admin",
+        "cecom",
+        "cecom_operator",
+        "manager",
+        "coordinator",
+        "supervisor",
+        "operator",
+        "inspector",
+      ];
+    }
     else if (state.profile.role === "coordinator") roles = ["supervisor", "operator"];
     else if (state.profile.role === "supervisor") roles = ["operator"];
     newRole.innerHTML = roles.map((r) => `<option value="${r}">${ROLE_LABELS[r]}</option>`).join("");
@@ -2080,7 +2492,7 @@ function populateSelects() {
   }
   const editRole = $("editUserRole");
   if (editRole) {
-    editRole.innerHTML = ["cecom", "manager", "coordinator", "supervisor", "operator"]
+    editRole.innerHTML = ["cecom", "cecom_operator", "manager", "coordinator", "supervisor", "operator", "inspector"]
       .map((role) => `<option value="${role}">${ROLE_LABELS[role]}</option>`)
       .join("");
   }
@@ -2119,12 +2531,21 @@ function updateNewUserLocationFields() {
   const storeSelect = $("newStore");
   if (!regionField || !storeField || !regionSelect || !storeSelect) return;
 
-  const needsRegion = role === "coordinator" || role === "supervisor" || role === "operator";
-  const needsStore = role === "supervisor" || role === "operator";
+  const needsRegion = ["coordinator", "supervisor", "operator", "cecom_operator", "inspector"].includes(role);
+  const needsStore = ["supervisor", "operator", "cecom_operator", "inspector"].includes(role);
   regionField.style.display = needsRegion ? "" : "none";
   storeField.style.display = needsStore ? "" : "none";
   regionSelect.required = needsRegion;
   storeSelect.required = needsStore;
+  if (needsStore) {
+    const stores = getAssignableStoresForRole(role, regionSelect.value);
+    storeSelect.replaceChildren(
+      ...stores.map((store) => new Option(store.name, String(store.id)))
+    );
+    if (!stores.some((store) => String(store.id) === storeSelect.value)) {
+      storeSelect.value = stores[0] ? String(stores[0].id) : "";
+    }
+  }
 }
 
 function setEditUserLocationOptions(user = null) {
@@ -2137,8 +2558,8 @@ function setEditUserLocationOptions(user = null) {
 
   const previousRegionId = regionSelect.value;
   const previousStoreId = storeSelect.value;
-  const needsRegion = role === "coordinator" || role === "supervisor" || role === "operator";
-  const needsStore = role === "supervisor" || role === "operator";
+  const needsRegion = ["coordinator", "supervisor", "operator", "cecom_operator", "inspector"].includes(role);
+  const needsStore = ["supervisor", "operator", "cecom_operator", "inspector"].includes(role);
   regionField.style.display = needsRegion ? "" : "none";
   storeField.style.display = needsStore ? "" : "none";
 
@@ -2149,7 +2570,7 @@ function setEditUserLocationOptions(user = null) {
   const selectedRegionId = user?.region_id ?? previousRegionId;
   if (selectedRegionId) regionSelect.value = String(selectedRegionId);
 
-  const stores = getStoresForRegion(regionSelect.value);
+  const stores = getAssignableStoresForRole(role, regionSelect.value);
   storeSelect.innerHTML = stores
     .map((store) => `<option value="${store.id}">${store.name}</option>`)
     .join("");
@@ -2166,6 +2587,7 @@ function populateEditUserForm(userId = "") {
 
   select.value = user.id;
   $("editUserFullName").value = user.full_name || "";
+  $("editUserColor").value = user.ui_color || "";
   $("editUserRole").value = user.role;
   $("editUserActive").value = String(Boolean(user.active));
   setEditUserLocationOptions(user);
@@ -2620,7 +3042,7 @@ async function loadUsers() {
   if (!["admin", "coordinator", "supervisor"].includes(state.profile.role)) return;
   const { data, error } = await sb
     .from("profiles")
-    .select("id, username, full_name, role, region_id, store_id, active")
+    .select("id, username, full_name, role, region_id, store_id, active, ui_color")
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -3459,6 +3881,20 @@ async function initializeAuthenticatedApp() {
     await window.refreshDashboardIndicators();
     return;
   }
+  if (state.profile.role === "inspector") {
+    await loadReceptionModule();
+    return;
+  }
+  if (state.profile.role === "cecom_operator") {
+    await startUserPresenceHeartbeat();
+    await Promise.all([
+      loadFuelLogs(),
+      loadScheduleModule(),
+      window.refreshRondasModule(),
+      loadReceptionModule(),
+    ]);
+    return;
+  }
 
   await startUserPresenceHeartbeat();
   await Promise.all([
@@ -3556,6 +3992,28 @@ function bindEvents() {
       });
     });
   };
+
+  document.querySelectorAll("[data-reception-tab]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const tabName = button.dataset.receptionTab;
+      if (!tabName || (state.profile?.role === "inspector" && tabName !== "new")) return;
+      setReceptionTab(tabName);
+      if (tabName !== "new") await loadReceptionModule();
+    });
+  });
+  $("receptionRefreshBtn")?.addEventListener("click", loadReceptionModule);
+  $("receptionApplyFilters")?.addEventListener("click", loadReceptionModule);
+  $("receptionRegionFilter")?.addEventListener("change", () => {
+    populateScopedStoreFilters("receptionRegionFilter", "receptionStoreFilter");
+  });
+  $("receptionForm")?.addEventListener("submit", submitReceptionMovement);
+  $("receptionQueueTable")?.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest("[data-reception-advance]");
+    if (!button) return;
+    advanceReceptionMovement(button.dataset.receptionAdvance, button.dataset.nextStage);
+  });
+  $("receptionExportBtn")?.addEventListener("click", exportReceptionCsv);
 
   bindFormTabs(
     "data-arqueo-tab",
@@ -3971,8 +4429,8 @@ function bindEvents() {
     }
 
     const role = $("editUserRole").value;
-    const needsRegion = role === "coordinator" || role === "supervisor" || role === "operator";
-    const needsStore = role === "supervisor" || role === "operator";
+    const needsRegion = ["coordinator", "supervisor", "operator", "cecom_operator", "inspector"].includes(role);
+    const needsStore = ["supervisor", "operator", "cecom_operator", "inspector"].includes(role);
     const region_id = needsRegion ? $("editUserRegion").value || null : null;
     const store_id = needsStore ? Number($("editUserStore").value || 0) : null;
     if (needsRegion && !region_id) return showToast("Selecciona la región de la cuenta.");
@@ -3995,6 +4453,7 @@ function bindEvents() {
         action: "update",
         target_user_id: $("editUserSelect").value,
         full_name: $("editUserFullName").value.trim(),
+        ui_color: $("editUserColor").value.trim() || null,
         role,
         region_id,
         store_id,
@@ -4395,16 +4854,7 @@ function bindEvents() {
     renderScheduleTable();
   });
   $("newRegion")?.addEventListener("change", () => {
-    const select = $("newStore");
-    if (!select) return;
-    const selectedStoreId = select.value;
-    const stores = getStoresForRegion($("newRegion")?.value || "");
-    select.innerHTML = stores
-      .map((store) => `<option value="${store.id}">${store.name}</option>`)
-      .join("");
-    if (stores.some((store) => String(store.id) === selectedStoreId)) {
-      select.value = selectedStoreId;
-    }
+    updateNewUserLocationFields();
   });
   $("scheduleStoreFilter")?.addEventListener("change", renderScheduleTable);
 

@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=36" />
+    <link rel="stylesheet" href="./styles.css?v=37" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -27,6 +27,14 @@
       .format-pills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
       .format-pill{padding:7px 12px;border-radius:999px;border:1px solid #cbd5d8;background:#f7fafa;color:var(--deep);font-size:12px;font-weight:600;cursor:pointer}
       .format-pill.active{background:var(--deep);color:#fff;border-color:var(--deep)}
+      .reception-panel{display:none}
+      .reception-panel.active{display:block}
+      .reception-filters{grid-template-columns:repeat(4,minmax(120px,1fr)) auto}
+      .reception-metrics{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:16px}
+      .reception-panel .formats-grid{margin-top:0}
+      #page-recepcion .table-scroll{max-height:62vh}
+      @media(max-width:900px){.reception-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.reception-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      @media(max-width:560px){.reception-filters,.reception-metrics{grid-template-columns:minmax(0,1fr)}}
       #arqueoTabs, #valijaTabs { position: relative; z-index: 5; }
       #arqueoTabs .format-pill, #valijaTabs .format-pill { pointer-events: auto; cursor: pointer; position: relative; }
       .clock-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--mint);color:var(--deep);font-size:12px;font-weight:700;white-space:nowrap}
@@ -112,6 +120,7 @@
             <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
             <button class="nav-link" data-page="aperturas-cierres"><span class="nav-icon">◷</span> Operación de tiendas</button>
             <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Ronda perimetral</button>
+            <button class="nav-link" data-page="recepcion"><span class="nav-icon">⇄</span> Control de Recepción</button>
 
             <div class="sidebar-group-label">Formatos activos (6)</div>
             <button class="nav-link" data-page="registros" data-template="CLI-CNT"><span class="nav-icon">＋</span> Conteo de clientes</button>
@@ -643,6 +652,9 @@
                   <label class="field-label">NOMBRE COMPLETO
                     <input id="editUserFullName" type="text" required />
                   </label>
+                  <label class="field-label">COLOR PERSONAL (OPCIONAL)
+                    <input id="editUserColor" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#176b66" />
+                  </label>
                   <label class="field-label">ROL
                     <select id="editUserRole" required></select>
                   </label>
@@ -786,6 +798,91 @@
             </article>
           </section>
 
+          <section class="page" id="page-recepcion">
+            <div class="page-heading">
+              <div>
+                <p class="eyebrow">PORTÓN Y MUELLE · TIENDAS Y CENDIS</p>
+                <h1>Control de Recepción</h1>
+                <p class="subtitle">Registra la llegada, el paso a muelle y la salida de cada unidad.</p>
+              </div>
+              <button class="button button-soft" id="receptionRefreshBtn" type="button">Actualizar</button>
+            </div>
+            <div class="format-pills" id="receptionTabs" role="group" aria-label="Vistas de recepción">
+              <button class="format-pill active" type="button" data-reception-tab="summary" aria-pressed="true">Resumen</button>
+              <button class="format-pill" type="button" data-reception-tab="new" aria-pressed="false">Nueva operación</button>
+              <button class="format-pill" type="button" data-reception-tab="gate" aria-pressed="false">Portón y muelle</button>
+              <button class="format-pill" type="button" data-reception-tab="history" aria-pressed="false">Historial</button>
+            </div>
+            <div class="reception-panel active" id="reception-summary">
+              <div class="filter-strip history-filters reception-filters">
+                <label><span>DESDE</span><input id="receptionDateFrom" type="date" /></label>
+                <label><span>HASTA</span><input id="receptionDateTo" type="date" /></label>
+                <label><span>REGIÓN</span><select id="receptionRegionFilter"></select></label>
+                <label><span>UBICACIÓN</span><select id="receptionStoreFilter"></select></label>
+                <button class="button button-primary" id="receptionApplyFilters" type="button">Aplicar filtros</button>
+              </div>
+              <div class="metric-grid reception-metrics">
+                <article class="metric-card"><div class="metric-top"><span class="metric-label">EN PORTÓN</span></div><strong id="receptionAtGate" class="metric-value">—</strong><small>Esperando ahora</small></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-label">EN MUELLE</span></div><strong id="receptionAtDock" class="metric-value">—</strong><small>En atención ahora</small></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-label">SALIDAS</span></div><strong id="receptionExits" class="metric-value">—</strong><small>En el período</small></article>
+                <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">TIEMPO EN MUELLE</span></div><strong id="receptionAverageDock" class="metric-value">—</strong><small>Promedio del período</small></article>
+              </div>
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Por tienda y CENDI</h2><p id="receptionSummaryMeta">Operaciones del período seleccionado.</p></div></div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>Ubicación</th><th>Región</th><th>Operaciones</th><th>En portón</th><th>En muelle</th><th>Salidas</th></tr></thead>
+                    <tbody id="receptionSummaryTable"><tr><td colspan="6">Actualiza para consultar las operaciones.</td></tr></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+            <div class="reception-panel" id="reception-new" hidden>
+              <div class="formats-grid">
+                <article class="panel">
+                  <div class="panel-heading"><div><h2>Registrar llegada</h2><p>El registro inicial queda en portón con fecha y responsable automáticos.</p></div></div>
+                  <form id="receptionForm">
+                    <label class="field-label">UBICACIÓN<select id="receptionEntryStore" required></select></label>
+                    <label class="field-label">PROVEEDOR / ORIGEN<input id="receptionProvider" maxlength="160" required /></label>
+                    <label class="field-label">UNIDAD / PLACA<input id="receptionUnit" maxlength="80" required /></label>
+                    <label class="field-label">CHOFER<input id="receptionDriver" maxlength="160" required /></label>
+                    <label class="field-label">CÉDULA DEL CHOFER<input id="receptionDriverIdentity" maxlength="40" required /></label>
+                    <label class="field-label">FACTURA (OPCIONAL AL INGRESAR)<input id="receptionInvoice" maxlength="100" /></label>
+                    <label class="field-label">PRECINTOS<input id="receptionSeals" maxlength="250" placeholder="Ej. 12345, 67890" /></label>
+                    <label class="field-label">REGISTRADO POR<input id="receptionActor" readonly /></label>
+                    <label class="field-label">OBSERVACIONES<textarea id="receptionNotes" rows="3" maxlength="1000"></textarea></label>
+                    <button class="button button-primary full-width" type="submit">Registrar llegada</button>
+                  </form>
+                </article>
+              </div>
+            </div>
+            <div class="reception-panel" id="reception-gate" hidden>
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Portón y muelle</h2><p>Avanza cada unidad según su etapa; la factura es obligatoria antes de registrar la salida.</p></div></div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>Ingreso</th><th>Ubicación</th><th>Proveedor</th><th>Unidad</th><th>Chofer</th><th>Factura</th><th>Etapa</th><th>Acción</th></tr></thead>
+                    <tbody id="receptionQueueTable"><tr><td colspan="8">Actualiza para consultar unidades.</td></tr></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+            <div class="reception-panel" id="reception-history" hidden>
+              <article class="panel">
+                <div class="panel-heading"><div><h2>Historial de operaciones</h2><p>Movimientos dentro de tu alcance asignado.</p></div>
+                  <button class="button button-soft" id="receptionExportBtn" type="button" disabled>Exportar CSV</button>
+                </div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>Ingreso</th><th>Ubicación</th><th>Proveedor</th><th>Unidad</th><th>Chofer / cédula</th><th>Factura</th><th>Precintos</th><th>Etapa</th><th>Registrado por</th></tr></thead>
+                    <tbody id="receptionHistoryTable"><tr><td colspan="9">Aplica filtros para ver registros.</td></tr></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+            <p class="history-notice" id="receptionStatus" role="status" aria-live="polite">Los registros quedan limitados a las tiendas que permite tu cuenta.</p>
+          </section>
+
           <section class="page" id="page-historial">
             <div class="page-heading">
               <div>
@@ -805,6 +902,7 @@
                   <option value="HUR-REG">Control de hurtos</option>
                   <option value="CON-REG">Consumos</option>
                   <option value="FUEL">Gasoil</option>
+                  <option value="RECEPCION">Control de Recepción</option>
                   <option value="ARQ">Arqueos</option>
                   <option value="VALIJA">Valijas</option>
                 </select>
@@ -861,6 +959,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=58"></script>
+    <script charset="utf-8" src="./app.js?v=59"></script>
   </body>
 </html>
