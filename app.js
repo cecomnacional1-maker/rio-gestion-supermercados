@@ -1859,6 +1859,9 @@ window.refreshArqueosModule = async () => {
     state.arqueos = [];
     fillPendingCashSelect("arqPendingSelect", [], () => "", "No hay arqueos pendientes.");
     renderCashHistory("arqueosHistoryTable", [], Array(6).fill(() => ""), "No hay tiendas en tu alcance.");
+    if ($("arqueoPendingCount")) $("arqueoPendingCount").textContent = "0";
+    if ($("arqueoReconciledCount")) $("arqueoReconciledCount").textContent = "0";
+    if ($("arqueoDifferenceCount")) $("arqueoDifferenceCount").textContent = "0";
     updateArqueoVisualSummary();
     return;
   }
@@ -1875,6 +1878,17 @@ window.refreshArqueosModule = async () => {
     state.arqueos = Array.from(
       new Map([...pending, ...history].map((record) => [String(record.id), record])).values()
     );
+    if ($("arqueoPendingCount")) $("arqueoPendingCount").textContent = formatNum(pending.length);
+    if ($("arqueoReconciledCount")) {
+      $("arqueoReconciledCount").textContent = formatNum(
+        history.filter((record) => record.status === "reconciled").length
+      );
+    }
+    if ($("arqueoDifferenceCount")) {
+      $("arqueoDifferenceCount").textContent = formatNum(
+        history.filter((record) => record.status === "with_difference").length
+      );
+    }
 
     fillPendingCashSelect(
       "arqPendingSelect",
@@ -1908,6 +1922,9 @@ window.refreshArqueosModule = async () => {
     updateArqueoVisualSummary();
   } catch (error) {
     console.error("Error cargando arqueos:", error);
+    ["arqueoPendingCount", "arqueoReconciledCount", "arqueoDifferenceCount"].forEach((id) => {
+      if ($(id)) $(id).textContent = "—";
+    });
     showToast("Error cargando arqueos: " + error.message);
   }
 };
@@ -1918,6 +1935,9 @@ window.refreshValijasModule = async () => {
     state.valijas = [];
     fillPendingCashSelect("valPendingSelect", [], () => "", "No hay valijas en tránsito.");
     renderCashHistory("valijasHistoryTable", [], Array(6).fill(() => ""), "No hay tiendas en tu alcance.");
+    if ($("valijaTransitCount")) $("valijaTransitCount").textContent = "0";
+    if ($("valijaDeliveredCount")) $("valijaDeliveredCount").textContent = "0";
+    if ($("valijaDifferenceCount")) $("valijaDifferenceCount").textContent = "0";
     updateValijaDeliverySummary();
     return;
   }
@@ -1934,6 +1954,17 @@ window.refreshValijasModule = async () => {
     state.valijas = Array.from(
       new Map([...pending, ...history].map((record) => [String(record.id), record])).values()
     );
+    if ($("valijaTransitCount")) $("valijaTransitCount").textContent = formatNum(pending.length);
+    if ($("valijaDeliveredCount")) {
+      $("valijaDeliveredCount").textContent = formatNum(
+        history.filter((record) => record.status === "delivered").length
+      );
+    }
+    if ($("valijaDifferenceCount")) {
+      $("valijaDifferenceCount").textContent = formatNum(
+        history.filter((record) => record.status === "with_difference").length
+      );
+    }
 
     fillPendingCashSelect(
       "valPendingSelect",
@@ -1969,6 +2000,9 @@ window.refreshValijasModule = async () => {
     updateValijaDeliverySummary();
   } catch (error) {
     console.error("Error cargando valijas:", error);
+    ["valijaTransitCount", "valijaDeliveredCount", "valijaDifferenceCount"].forEach((id) => {
+      if ($(id)) $(id).textContent = "—";
+    });
     showToast("Error cargando valijas: " + error.message);
   }
 };
@@ -2706,21 +2740,36 @@ async function loadFuelLogs() {
     .from("fuel_reports")
     .select("*")
     .order("report_date", { ascending: false })
-    .limit(50);
+    .limit(1000);
   if (error) {
     console.warn("fuel_reports no disponible:", error.message);
     state.fuelLogs = [];
+    if ($("fuelReportedStores")) $("fuelReportedStores").textContent = "—";
+    if ($("fuelPendingStores")) $("fuelPendingStores").textContent = "—";
+    if ($("fuelLowStores")) $("fuelLowStores").textContent = "—";
+    if ($("fuelReportedCount")) $("fuelReportedCount").textContent = `Error consultando reportes: ${error.message}`;
   } else {
     state.fuelLogs = data || [];
   }
 
-  tbody.innerHTML = state.visibleStores
-    .filter((s) => (s.name || "").toLowerCase() !== "el marqués" && (s.name || "").toLowerCase() !== "el marques")
+  const fuelStores = state.visibleStores.filter(
+    (store) => !["el marqués", "el marques"].includes((store.name || "").toLowerCase())
+  );
+  const latestByStore = new Map();
+  state.fuelLogs.forEach((report) => {
+    const storeId = Number(report.store_id);
+    if (!latestByStore.has(storeId)) latestByStore.set(storeId, report);
+  });
+  let reportedCount = 0;
+  let lowCount = 0;
+  tbody.innerHTML = fuelStores
     .map((store) => {
-      const last = state.fuelLogs.find((f) => Number(f.store_id) === Number(store.id));
+      const last = latestByStore.get(Number(store.id));
       const total = Number(store.internal_tank_l ?? 0) + Number(store.external_tank_l ?? 0);
       const avail = last ? Number(last.available_liters ?? last.available_l ?? 0) : null;
       const pct = total > 0 && avail !== null ? Math.round((avail / total) * 100) : null;
+      if (last) reportedCount++;
+      if (pct !== null && pct < 25) lowCount++;
       return `
         <tr>
           <td><strong>${store.name}</strong></td>
@@ -2733,6 +2782,14 @@ async function loadFuelLogs() {
         </tr>`;
     })
     .join("");
+  if (!error) {
+    if ($("fuelReportedStores")) $("fuelReportedStores").textContent = formatNum(reportedCount);
+    if ($("fuelPendingStores")) $("fuelPendingStores").textContent = formatNum(fuelStores.length - reportedCount);
+    if ($("fuelLowStores")) $("fuelLowStores").textContent = formatNum(lowCount);
+    if ($("fuelReportedCount")) {
+      $("fuelReportedCount").textContent = `${reportedCount} con reporte de ${fuelStores.length} tiendas`;
+    }
+  }
 }
 
 async function loadControlFinalModule() {
@@ -3995,6 +4052,11 @@ function bindEvents() {
     populateScopedStoreFilters("storeOperationRegion", "storeOperationStoreFilter");
   });
   $("storeOperationApply")?.addEventListener("click", loadStoreOperationEvents);
+  $("refreshTemplatesBtn")?.addEventListener("click", () => {
+    if (typeof window.initDynamicFormatsModule === "function") {
+      window.initDynamicFormatsModule();
+    }
+  });
   $("storeOperationNotificationsMarkAll")?.addEventListener("click", async () => {
     const button = $("storeOperationNotificationsMarkAll");
     if (!button || !state.profile?.id) return;
@@ -4518,6 +4580,14 @@ function bindEvents() {
     }
     if (!storesCache.length) {
       tbody.innerHTML = '<tr><td colspan="7">No hay tiendas en tu alcance.</td></tr>';
+      ["dynamicReportCount", "dynamicStoreCount", "dynamicLastReport"].forEach((id) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = "0";
+      });
+      const lastReportMeta = document.getElementById("dynamicLastReportMeta");
+      if (lastReportMeta) lastReportMeta.textContent = "Sin reportes";
+      const reportCountHint = document.querySelector("#dynamicReportCount")?.parentElement?.querySelector("small");
+      if (reportCountHint) reportCountHint.textContent = "En los últimos 1.000 registros";
       return;
     }
 
@@ -4531,6 +4601,12 @@ function bindEvents() {
 
     if (error) {
       tbody.innerHTML = `<tr><td colspan="7">Error: ${error.message}</td></tr>`;
+      ["dynamicReportCount", "dynamicStoreCount", "dynamicLastReport"].forEach((id) => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = "—";
+      });
+      const lastReportMeta = document.getElementById("dynamicLastReportMeta");
+      if (lastReportMeta) lastReportMeta.textContent = "No se pudo consultar";
       return;
     }
 
@@ -4540,6 +4616,31 @@ function bindEvents() {
       const sid = Number(row.store_id);
       if (!latestByStore.has(sid)) latestByStore.set(sid, row.answers_json || {});
     });
+    const latestSubmissionAt = data?.[0]?.submitted_at;
+    const reportCount = data?.length || 0;
+    const reportsByStore = new Set((data || []).map((row) => Number(row.store_id)));
+    const reportCountEl = document.getElementById("dynamicReportCount");
+    const storeCountEl = document.getElementById("dynamicStoreCount");
+    const lastReportEl = document.getElementById("dynamicLastReport");
+    const lastReportMeta = document.getElementById("dynamicLastReportMeta");
+    if (reportCountEl) reportCountEl.textContent = formatNum(reportCount);
+    const reportCountHint = reportCountEl?.parentElement?.querySelector("small");
+    if (reportCountHint) {
+      reportCountHint.textContent = reportCount === 1000
+        ? "Límite de 1.000 registros consultados"
+        : "Desde que se creó el formato";
+    }
+    if (storeCountEl) storeCountEl.textContent = formatNum(reportsByStore.size);
+    if (lastReportEl) {
+      lastReportEl.textContent = latestSubmissionAt
+        ? new Date(latestSubmissionAt).toLocaleDateString("es-VE")
+        : "—";
+    }
+    if (lastReportMeta) {
+      lastReportMeta.textContent = latestSubmissionAt
+        ? new Date(latestSubmissionAt).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })
+        : "Sin reportes registrados";
+    }
 
     const getCortes = (a) => {
       const vals = Object.entries(a || {})

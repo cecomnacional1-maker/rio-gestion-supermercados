@@ -166,6 +166,9 @@ td strong { color: var(--ink); font-weight: 700; }
 .group-tab.selected { border-color: var(--teal); background: var(--teal); color: #fff; font-weight: 700; }
 .group-tabs small { margin-left: auto; color: #8b9ba0; font-size: 8px; }
 .four-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.format-indicators { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.format-indicators .metric-card { min-width: 0; }
+.format-indicators .metric-value { overflow-wrap: anywhere; }
 .highlight-card { border-color: #d8ece6; background: var(--mint); }
 .highlight-card .metric-value { font-size: 18px; }
 .recovery-card { border-color: #d8ece6; }

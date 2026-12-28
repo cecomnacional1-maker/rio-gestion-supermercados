@@ -46,6 +46,7 @@ La función permite que el administrador edite el nombre, rol, región/tienda y 
 - Vista de afluencia por día, semana o mes, con exportación CSV.
 - Formulario semanal de gasoil y cálculo del porcentaje disponible.
 - Gestión de turnos y personal con persistencia en Supabase y filtros por región/tienda; la sección compara la meta de cada tienda con el personal activo registrado y calcula los faltantes.
+- Tarjetas de indicadores con etiquetas en formatos de clientes, hurtos y consumos, arqueos, valijas y gasoil; resumen de reportes, tiendas cubiertas, pendientes y diferencias.
 - Estado conectado/desconectado de cada usuario para administradores, con actualización periódica y lectura exclusiva para el rol admin.
 - Registro y conciliación de arqueos; control de retiro, entrega y diferencias de valijas con acceso RLS por tienda.
 - Registro de rondas perimetrales con fotos privadas, responsable automático, filtros por fecha/región/tienda/condición y exportación CSV.
@@ -64,7 +65,7 @@ La exportación de historial incluye afluencia, hurtos, consumos, gasoil, arqueo
 
 Para actualizar una instalación existente:
 
-1. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=53`.
+1. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=55`.
 2. Despliega la Edge Function `manage-users` actualizada.
 3. En Supabase SQL Editor, ejecuta (o vuelve a ejecutar) `supabase/store-staff-targets.sql` para habilitar y restringir al administrador la edición de metas por tienda en Horarios y asistencia. Los demás roles solo pueden consultar meta, personal activo y faltantes.
 4. Ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
