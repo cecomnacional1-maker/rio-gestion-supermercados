@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=32" />
+    <link rel="stylesheet" href="./styles.css?v=33" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -140,6 +140,22 @@
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon amber">★</span><span class="metric-label">MÁS HURTOS DETECTADOS</span></div><strong id="dashTopTheftStore" class="metric-value">—</strong><small id="dashTopTheftCount">Tienda con más casos en el período</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MAYOR MONTO RECUPERADO</span></div><strong id="dashTopRecoveryStore" class="metric-value">—</strong><small id="dashTopRecoveryAmount">Tienda con más recuperaciones en el período</small></article>
             </div>
+            <article class="panel cash-ops-dashboard">
+              <div class="panel-heading">
+                <div><h2>Arqueos y valijas: pendientes y diferencias</h2><p id="cashOpsSummaryMeta">Pendientes actuales y diferencias registradas, sin límite de fecha.</p></div>
+              </div>
+              <div class="metric-grid cash-ops-metrics">
+                <article class="metric-card"><div class="metric-top"><span class="metric-label">ARQUEOS PENDIENTES DE VISUAL</span></div><strong id="dashCashArqPending" class="metric-value">—</strong><small>En las tiendas filtradas</small></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-label">VALIJAS EN TRÁNSITO</span></div><strong id="dashCashValijaTransit" class="metric-value">—</strong><small>Pendientes de entrega</small></article>
+                <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">REGISTROS CON DIFERENCIA</span></div><strong id="dashCashDifferences" class="metric-value">—</strong><small>Arqueos y valijas</small></article>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Tienda</th><th>Región</th><th>Arqueos pendientes</th><th>Valijas en tránsito</th><th>Diferencias arqueos</th><th>Diferencias valijas</th><th>Estado</th></tr></thead>
+                  <tbody id="cashOpsDashboardTable"><tr><td colspan="7">Cargando movimientos...</td></tr></tbody>
+                </table>
+              </div>
+            </article>
             <div class="content-grid">
               <article class="panel chart-panel">
                 <div class="panel-heading"><div><h2>Afluencia diaria</h2><p id="dashChartCaption">Total de clientes en todas las tiendas</p></div><button class="text-button" data-go="afluencia">Ver detalle <span>→</span></button></div>
@@ -710,6 +726,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=37"></script>
+    <script charset="utf-8" src="./app.js?v=38"></script>
   </body>
 </html>
