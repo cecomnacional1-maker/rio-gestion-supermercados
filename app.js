@@ -397,7 +397,6 @@ function switchPage(pageId, templateCode = "") {
   const target = $(`page-${pageId}`);
   if (target) target.classList.add("active");
   setActiveNav(pageId, templateCode);
-  closeNavigationMenu();
 
   if (pageId === "horarios") {
     loadScheduleModule();
@@ -457,9 +456,7 @@ function setNavigationMenuOpen(open) {
 }
 
 function closeNavigationMenu() {
-  if (window.matchMedia("(max-width: 760px)").matches) {
-    setNavigationMenuOpen(false);
-  }
+  setNavigationMenuOpen(false);
 }
 
 function applyRolePermissions() {
@@ -3731,7 +3728,7 @@ function bindEvents() {
       : $("menuToggle")?.getAttribute("aria-expanded") === "true";
     setNavigationMenuOpen(!isExpanded);
   });
-  $("scrim")?.addEventListener("click", closeNavigationMenu);
+  $("sidebarClose")?.addEventListener("click", closeNavigationMenu);
   window.addEventListener("resize", () => {
     setNavigationMenuOpen(!window.matchMedia("(max-width: 760px)").matches);
   });
@@ -4411,8 +4408,13 @@ function bindEvents() {
   let templatesCache = [];
   let activeCode = "CLI-CNT";
   let storesCache = [];
+  let summaryColumnCount = 7;
 
   function setStatusNotice(msg, isError = false) {
+    if (!isError && msg.startsWith("Conectado ·")) {
+      document.getElementById("dynStatusNotice")?.remove();
+      return;
+    }
     const metaEl = document.getElementById("activeTemplateMeta");
     let notice = document.getElementById("dynStatusNotice");
     if (!notice && metaEl && metaEl.parentElement) {
@@ -4571,23 +4573,72 @@ function bindEvents() {
   async function loadClientCountsByStore() {
     const tbody = document.getElementById("cliStoreSummaryTable");
     const meta = document.getElementById("cliSummaryMeta");
+    const headerRow = document.getElementById("dynamicSummaryHeaderRow");
     if (!tbody) return;
 
     const tpl = templatesCache.find((t) => t.code === activeCode) || templatesCache.find((t) => t.code === "CLI-CNT");
+    const setSummaryColumns = (labels) => {
+      summaryColumnCount = labels.length;
+      if (headerRow) {
+        headerRow.replaceChildren();
+        labels.forEach((label) => {
+          const th = document.createElement("th");
+          th.textContent = label;
+          headerRow.append(th);
+        });
+      }
+    };
+    const setIndicators = (definitions) => {
+      definitions.forEach(([label, value, hint], index) => {
+        const position = index + 1;
+        const labelEl = document.getElementById(`dynamicMetricLabel${position}`);
+        const valueEl = document.getElementById(`dynamicMetricValue${position}`);
+        const hintEl = document.getElementById(`dynamicMetricHint${position}`);
+        if (labelEl) labelEl.textContent = label;
+        if (valueEl) valueEl.textContent = value;
+        if (hintEl) hintEl.textContent = hint;
+      });
+    };
     if (!tpl) {
-      tbody.innerHTML = '<tr><td colspan="7">Plantilla no disponible.</td></tr>';
+      setSummaryColumns(["Tienda", "Detalle"]);
+      setEmptyTableRow(tbody, "Plantilla no disponible.", summaryColumnCount);
+      setIndicators([
+        ["FORMATO", "—", "No se encontró una plantilla activa"],
+        ["TIENDAS", "—", "Datos no disponibles"],
+        ["ÚLTIMO REGISTRO", "—", "Datos no disponibles"],
+      ]);
       return;
     }
+    if (tpl.code === "CLI-CNT") {
+      setSummaryColumns(["Tienda", "12:00", "15:00", "18:00", "22:00", "00:00", "Total"]);
+      if (meta) meta.textContent = "Último conteo registrado por tienda.";
+    } else if (tpl.code === "HUR-REG") {
+      setSummaryColumns(["Tienda", "Casos reportados", "Último caso"]);
+      if (meta) meta.textContent = "Casos de hurto registrados por tienda.";
+    } else {
+      setSummaryColumns(["Tienda", "Consumos registrados", "Último consumo"]);
+      if (meta) meta.textContent = "Reportes de consumo registrados por tienda.";
+    }
     if (!storesCache.length) {
-      tbody.innerHTML = '<tr><td colspan="7">No hay tiendas en tu alcance.</td></tr>';
-      ["dynamicReportCount", "dynamicStoreCount", "dynamicLastReport"].forEach((id) => {
-        const element = document.getElementById(id);
-        if (element) element.textContent = "0";
-      });
-      const lastReportMeta = document.getElementById("dynamicLastReportMeta");
-      if (lastReportMeta) lastReportMeta.textContent = "Sin reportes";
-      const reportCountHint = document.querySelector("#dynamicReportCount")?.parentElement?.querySelector("small");
-      if (reportCountHint) reportCountHint.textContent = "En los últimos 1.000 registros";
+      setEmptyTableRow(tbody, "No hay tiendas en tu alcance.", summaryColumnCount);
+      const noStoreMetrics = {
+        "CLI-CNT": [
+          ["CLIENTES CONTADOS", "0", "Sin tiendas disponibles"],
+          ["TIENDAS CON CONTEO", "0", "En tu alcance"],
+          ["PROMEDIO POR TIENDA", "0", "Sin conteos disponibles"],
+        ],
+        "HUR-REG": [
+          ["CASOS REGISTRADOS", "0", "Sin tiendas disponibles"],
+          ["TIENDAS AFECTADAS", "0", "En tu alcance"],
+          ["ÚLTIMO CASO", "—", "Sin casos reportados"],
+        ],
+        "CON-REG": [
+          ["CONSUMOS REGISTRADOS", "0", "Sin tiendas disponibles"],
+          ["TIENDAS CON CONSUMO", "0", "En tu alcance"],
+          ["ÚLTIMO CONSUMO", "—", "Sin consumos reportados"],
+        ],
+      };
+      setIndicators(noStoreMetrics[tpl.code]);
       return;
     }
 
@@ -4600,48 +4651,16 @@ function bindEvents() {
       .limit(1000);
 
     if (error) {
-      tbody.innerHTML = `<tr><td colspan="7">Error: ${error.message}</td></tr>`;
-      ["dynamicReportCount", "dynamicStoreCount", "dynamicLastReport"].forEach((id) => {
-        const element = document.getElementById(id);
-        if (element) element.textContent = "—";
-      });
-      const lastReportMeta = document.getElementById("dynamicLastReportMeta");
-      if (lastReportMeta) lastReportMeta.textContent = "No se pudo consultar";
+      setEmptyTableRow(tbody, `Error: ${error.message}`, summaryColumnCount);
+      setIndicators([
+        ["REGISTROS", "—", "No se pudo consultar"],
+        ["TIENDAS", "—", "No se pudo consultar"],
+        ["ÚLTIMO REGISTRO", "—", "No se pudo consultar"],
+      ]);
       return;
     }
 
     const storeMap = new Map((storesCache || []).map((s) => [Number(s.id), s.name]));
-    const latestByStore = new Map();
-    (data || []).forEach((row) => {
-      const sid = Number(row.store_id);
-      if (!latestByStore.has(sid)) latestByStore.set(sid, row.answers_json || {});
-    });
-    const latestSubmissionAt = data?.[0]?.submitted_at;
-    const reportCount = data?.length || 0;
-    const reportsByStore = new Set((data || []).map((row) => Number(row.store_id)));
-    const reportCountEl = document.getElementById("dynamicReportCount");
-    const storeCountEl = document.getElementById("dynamicStoreCount");
-    const lastReportEl = document.getElementById("dynamicLastReport");
-    const lastReportMeta = document.getElementById("dynamicLastReportMeta");
-    if (reportCountEl) reportCountEl.textContent = formatNum(reportCount);
-    const reportCountHint = reportCountEl?.parentElement?.querySelector("small");
-    if (reportCountHint) {
-      reportCountHint.textContent = reportCount === 1000
-        ? "Límite de 1.000 registros consultados"
-        : "Desde que se creó el formato";
-    }
-    if (storeCountEl) storeCountEl.textContent = formatNum(reportsByStore.size);
-    if (lastReportEl) {
-      lastReportEl.textContent = latestSubmissionAt
-        ? new Date(latestSubmissionAt).toLocaleDateString("es-VE")
-        : "—";
-    }
-    if (lastReportMeta) {
-      lastReportMeta.textContent = latestSubmissionAt
-        ? new Date(latestSubmissionAt).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })
-        : "Sin reportes registrados";
-    }
-
     const getCortes = (a) => {
       const vals = Object.entries(a || {})
         .filter(([k, v]) => {
@@ -4662,32 +4681,127 @@ function bindEvents() {
       return { c12, c15, c18, c22, c00, total };
     };
 
-    const rows = Array.from(latestByStore.entries()).map(([sid, ans]) => ({
-      name: storeMap.get(sid) || `Tienda ${sid}`,
-      ...getCortes(ans),
-    }));
+    const submissions = data || [];
+    const reportsByStore = new Map();
+    submissions.forEach((record) => {
+      const storeId = Number(record.store_id);
+      const current = reportsByStore.get(storeId) || {
+        count: 0,
+        latest: record,
+        latestAnswers: record.answers_json || {},
+      };
+      current.count++;
+      reportsByStore.set(storeId, current);
+    });
+    const reportCount = submissions.length;
+    const affectedStoreCount = reportsByStore.size;
+    const lastDate = submissions[0]?.submitted_at
+      ? new Date(submissions[0].submitted_at)
+      : null;
+    const lastDateText = lastDate
+      ? lastDate.toLocaleDateString("es-VE")
+      : "—";
+    const lastTimeText = lastDate
+      ? lastDate.toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })
+      : "Sin registros";
+    const recordsHint = reportCount >= 1000
+      ? "Alcanzó el límite de 1.000 registros consultados"
+      : "Desde la creación de este formato";
 
-    if (meta) meta.textContent = `${rows.length} tiendas con reporte en ${tpl.code}`;
-
-    if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="7">Sin registros en ${tpl.code} aún.</td></tr>`;
+    if (tpl.code === "CLI-CNT") {
+      const storeRows = Array.from(reportsByStore.entries()).map(([storeId, storeData]) => ({
+        name: storeMap.get(storeId) || `Tienda ${storeId}`,
+        ...getCortes(storeData.latestAnswers),
+      }));
+      const totalClients = storeRows.reduce((sum, row) => sum + row.total, 0);
+      setIndicators([
+        ["CLIENTES CONTADOS", formatNum(totalClients), "Suma del último conteo de cada tienda"],
+        ["TIENDAS CON CONTEO", formatNum(storeRows.length), `De ${storesCache.length} tiendas en tu alcance`],
+        ["PROMEDIO POR TIENDA", formatNum(storeRows.length ? Math.round(totalClients / storeRows.length) : 0), recordsHint],
+      ]);
+      if (meta) meta.textContent = `${storeRows.length} tiendas con conteo; se muestra el registro más reciente de cada una.`;
+      if (!storeRows.length) {
+        setEmptyTableRow(tbody, "Sin conteos de clientes registrados.", summaryColumnCount);
+        return;
+      }
+      tbody.replaceChildren();
+      storeRows.forEach((record) => {
+        const row = document.createElement("tr");
+        [
+          record.name,
+          formatNum(record.c12),
+          formatNum(record.c15),
+          formatNum(record.c18),
+          formatNum(record.c22),
+          formatNum(record.c00),
+          formatNum(record.total),
+        ].forEach((value, index) => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          if (index === 0 || index === 6) {
+            const strong = document.createElement("strong");
+            strong.textContent = value;
+            cell.replaceChildren(strong);
+          }
+          row.append(cell);
+        });
+        tbody.append(row);
+      });
       return;
     }
 
-    tbody.innerHTML = rows
-      .map(
-        (r) => `
-        <tr>
-          <td><strong>${r.name}</strong></td>
-          <td>${formatNum(r.c12)}</td>
-          <td>${formatNum(r.c15)}</td>
-          <td>${formatNum(r.c18)}</td>
-          <td>${formatNum(r.c22)}</td>
-          <td>${formatNum(r.c00)}</td>
-          <td><strong>${formatNum(r.total)}</strong></td>
-        </tr>`
-      )
-      .join("");
+    if (tpl.code === "HUR-REG") {
+      setIndicators([
+        ["CASOS REGISTRADOS", formatNum(reportCount), recordsHint],
+        ["TIENDAS AFECTADAS", formatNum(affectedStoreCount), `De ${storesCache.length} tiendas en tu alcance`],
+        ["ÚLTIMO CASO", lastDateText, lastTimeText],
+      ]);
+      if (meta) meta.textContent = `${reportCount} caso(s) de hurto registrados en ${affectedStoreCount} tienda(s).`;
+      if (!reportCount) {
+        setEmptyTableRow(tbody, "Sin casos de hurto registrados.", summaryColumnCount);
+        return;
+      }
+      tbody.replaceChildren();
+      reportsByStore.forEach((storeData, storeId) => {
+        const row = document.createElement("tr");
+        [
+          storeMap.get(storeId) || `Tienda ${storeId}`,
+          formatNum(storeData.count),
+          formatCashDate(storeData.latest.submitted_at),
+        ].forEach((value) => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.append(cell);
+        });
+        tbody.append(row);
+      });
+      return;
+    }
+
+    setIndicators([
+      ["CONSUMOS REGISTRADOS", formatNum(reportCount), recordsHint],
+      ["TIENDAS CON CONSUMO", formatNum(affectedStoreCount), `De ${storesCache.length} tiendas en tu alcance`],
+      ["ÚLTIMO CONSUMO", lastDateText, lastTimeText],
+    ]);
+    if (meta) meta.textContent = `${reportCount} reporte(s) de consumo en ${affectedStoreCount} tienda(s).`;
+    if (!reportCount) {
+      setEmptyTableRow(tbody, "Sin consumos registrados.", summaryColumnCount);
+      return;
+    }
+    tbody.replaceChildren();
+    reportsByStore.forEach((storeData, storeId) => {
+      const row = document.createElement("tr");
+      [
+        storeMap.get(storeId) || `Tienda ${storeId}`,
+        formatNum(storeData.count),
+        formatCashDate(storeData.latest.submitted_at),
+      ].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      });
+      tbody.append(row);
+    });
   }
 
   async function loadTemplatesAndKpis() {
@@ -4705,7 +4819,7 @@ function bindEvents() {
       activeCode = current.code;
       renderFields(current);
       setActiveNav("registros", activeCode);
-      setStatusNotice(`Conectado · ${templatesCache.length} formatos cargados.`);
+      document.getElementById("dynStatusNotice")?.remove();
       await loadClientCountsByStore();
     } else {
       setStatusNotice("No se encontraron plantillas activas en form_templates.", true);

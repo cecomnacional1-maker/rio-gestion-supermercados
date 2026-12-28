@@ -83,7 +83,10 @@
       <div class="workspace">
         <div class="scrim" id="scrim"></div>
         <aside class="sidebar" id="sidebar" aria-label="Menú principal">
-          <div class="sidebar-heading">MENÚ PRINCIPAL</div>
+          <div class="sidebar-heading">
+            <span>MENÚ PRINCIPAL</span>
+            <button class="sidebar-close" id="sidebarClose" type="button" aria-label="Cerrar menú">×</button>
+          </div>
           <nav>
             <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span> Resumen</button>
             <button class="nav-link" data-page="afluencia"><span class="nav-icon">↗</span> Afluencia de clientes</button>
@@ -206,9 +209,9 @@
               <button class="button button-soft" id="refreshTemplatesBtn" type="button">Actualizar</button>
             </div>
             <div class="metric-grid format-indicators">
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">REPORTES REGISTRADOS</span></div><strong id="dynamicReportCount" class="metric-value">—</strong><small>En los últimos 1.000 registros</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">TIENDAS CON REPORTE</span></div><strong id="dynamicStoreCount" class="metric-value">—</strong><small>En tu alcance</small></article>
-              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">ÚLTIMO REPORTE</span></div><strong id="dynamicLastReport" class="metric-value">—</strong><small id="dynamicLastReportMeta">Fecha del registro más reciente</small></article>
+              <article class="metric-card"><div class="metric-top"><span id="dynamicMetricLabel1" class="metric-label">—</span></div><strong id="dynamicMetricValue1" class="metric-value">—</strong><small id="dynamicMetricHint1"></small></article>
+              <article class="metric-card"><div class="metric-top"><span id="dynamicMetricLabel2" class="metric-label">—</span></div><strong id="dynamicMetricValue2" class="metric-value">—</strong><small id="dynamicMetricHint2"></small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span id="dynamicMetricLabel3" class="metric-label">—</span></div><strong id="dynamicMetricValue3" class="metric-value">—</strong><small id="dynamicMetricHint3"></small></article>
             </div>
             <div class="formats-grid">
               <article class="panel">
@@ -228,15 +231,7 @@
                 <div class="table-scroll">
                   <table>
                     <thead>
-                      <tr>
-                        <th>Tienda</th>
-                        <th>12:00</th>
-                        <th>15:00</th>
-                        <th>18:00</th>
-                        <th>22:00</th>
-                        <th>00:00</th>
-                        <th>Total</th>
-                      </tr>
+                      <tr id="dynamicSummaryHeaderRow"></tr>
                     </thead>
                     <tbody id="cliStoreSummaryTable"></tbody>
                   </table>
@@ -846,6 +841,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=55"></script>
+    <script charset="utf-8" src="./app.js?v=57"></script>
   </body>
 </html>
