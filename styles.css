@@ -114,6 +114,8 @@ h2 { margin: 0; font: 700 13px "Segoe UI", Arial, sans-serif; }
 .full-width { width: 100%; }
 .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 15px; }
 #page-dashboard .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cash-ops-dashboard { margin-bottom: 15px; }
+.cash-ops-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .metric-card { min-width: 0; padding: 16px; border: 1px solid #e8efed; border-radius: 12px; background: #fff; }
 .metric-top { display: flex; align-items: center; gap: 9px; min-height: 26px; }
 .metric-icon { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 8px; font-size: 14px; }
@@ -263,6 +265,7 @@ td strong { color: var(--ink); font-weight: 700; }
   .filter-strip label span { font-size: 8px; }
   .content-grid, .afluencia-content, .fuel-layout, .schedule-layout { grid-template-columns: minmax(0, 1fr); }
   .metric-grid { gap: 8px; }
+  .cash-ops-metrics { grid-template-columns: minmax(0, 1fr); }
   .metric-card { padding: 12px; }
   .metric-value { font-size: 20px; }
   .metric-label { font-size: 8px; }
