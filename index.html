@@ -11,6 +11,7 @@
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
       .auth-card{width:100%;max-width:400px;background:#fff;border-radius:16px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,.28)}
+      .auth-card[hidden]{display:none}
       .auth-card h2{margin:6px 0 4px;color:var(--deep)}
       .auth-card p{margin:0 0 18px;color:#556b72;font-size:14px}
       .auth-field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;font-size:12px;font-weight:600;color:#334b52}
@@ -56,6 +57,24 @@
         </label>
         <div class="auth-error" id="loginError"></div>
         <button class="button button-primary full-width" type="submit" id="loginSubmit">Entrar</button>
+      </form>
+      <form class="auth-card" id="passwordChangeForm" hidden>
+        <div class="auth-logo-wrap">
+          <img src="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" alt="Supermercado Río" class="logo-rio-img" />
+          <span><strong>RÍO <b>GESTIÓN</b></strong><small style="display:block;color:#556b72">ACTUALIZACIÓN DE SEGURIDAD</small></span>
+        </div>
+        <h2>Crea tu contraseña personal</h2>
+        <p>Por seguridad, cambia la contraseña temporal antes de entrar. Usa al menos 8 caracteres.</p>
+        <label class="auth-field">
+          <span>NUEVA CONTRASEÑA</span>
+          <input id="firstLoginPassword" type="password" autocomplete="new-password" minlength="8" required />
+        </label>
+        <label class="auth-field">
+          <span>CONFIRMA LA NUEVA CONTRASEÑA</span>
+          <input id="firstLoginPasswordConfirm" type="password" autocomplete="new-password" minlength="8" required />
+        </label>
+        <div class="auth-error" id="passwordChangeError" aria-live="polite"></div>
+        <button class="button button-primary full-width" type="submit" id="passwordChangeSubmit">Guardar y continuar</button>
       </form>
     </div>
 
@@ -607,7 +626,8 @@
                 <form id="createUserForm">
                   <label class="field-label">USUARIO<input id="newUsername" type="text" required placeholder="ej. sup_marques" /></label>
                   <label class="field-label">NOMBRE COMPLETO<input id="newFullName" type="text" required /></label>
-                  <label class="field-label">CONTRASEÑA (MÍN. 8)<input id="newPassword" type="password" minlength="8" required /></label>
+                  <label class="field-label">CONTRASEÑA TEMPORAL (MÍN. 8)<input id="newPassword" type="password" minlength="8" required /></label>
+                  <small>El usuario deberá crear su contraseña personal al iniciar sesión por primera vez.</small>
                   <label class="field-label">ROL<select id="newRole"></select></label>
                   <label class="field-label" id="newRegionField">REGIÓN<select id="newRegion"></select></label>
                   <label class="field-label" id="newStoreField">TIENDA<select id="newStore"></select></label>
@@ -841,6 +861,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=57"></script>
+    <script charset="utf-8" src="./app.js?v=58"></script>
   </body>
 </html>

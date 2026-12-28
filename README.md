@@ -52,6 +52,8 @@ La función permite que el administrador edite el nombre, rol, región/tienda y 
 - Registro de rondas perimetrales con fotos privadas, responsable automático, filtros por fecha/región/tienda/condición y exportación CSV.
 - Registro de preaperturas, aperturas y cierres con responsable automático y avisos en tiempo real; el Resumen muestra el estado de cada tienda según el último movimiento de la fecha seleccionada.
 - El rol CECOM Nacional puede consultar el Resumen y el historial de aperturas, preaperturas y cierres de todas las tiendas, sin recibir permisos administrativos.
+- El rol Gerente Nacional ve el Resumen nacional y su desglose por tienda, sin acceso a otros módulos ni permisos para editar.
+- Las cuentas nuevas usan una contraseña temporal asignada al crearlas y deben cambiarla en su primer ingreso.
 - Avisos persistentes de movimientos de tiendas para administradores, CECOM Nacional y coordinadores de la región; cada destinatario puede marcar avisos como leídos.
 - Identidad de quien registra guardada como nombre histórico en formularios, gasoil, alertas, arqueos, valijas y turnos.
 - Filtros regionales para afluencia y resumen, con exportación CSV de los resultados filtrados.
@@ -65,11 +67,12 @@ La exportación de historial incluye afluencia, hurtos, consumos, gasoil, arqueo
 
 Para actualizar una instalación existente:
 
-1. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=57`.
-2. Despliega la Edge Function `manage-users` actualizada.
-3. En Supabase SQL Editor, ejecuta (o vuelve a ejecutar) `supabase/store-staff-targets.sql` para habilitar y restringir al administrador la edición de metas por tienda en Horarios y asistencia. Los demás roles solo pueden consultar meta, personal activo y faltantes.
-4. Ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
-5. Ejecuta la versión corregida de `supabase/user-presence.sql` si todavía no aplicaste la migración de presencia.
-6. Si el archivado operativo ya está instalado, ejecuta `supabase/operational-archive-validation.sql` después de `supabase/clear-operational-data.sql`. En instalaciones nuevas, instala primero las migraciones base de rondas/eventos y archivado.
+1. En Supabase SQL Editor, ejecuta `supabase/manager-dashboard-and-first-password.sql` después de las migraciones base del Resumen, arqueos, valijas y eventos de tiendas. La migración agrega el rol de gerente, los permisos de lectura nacional del Resumen y el indicador de cambio de contraseña inicial; detiene la ejecución si faltan tablas o RLS.
+2. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=58`.
+3. Despliega la Edge Function `manage-users` actualizada.
+4. En Supabase SQL Editor, ejecuta (o vuelve a ejecutar) `supabase/store-staff-targets.sql` para habilitar y restringir al administrador la edición de metas por tienda en Horarios y asistencia. Los demás roles solo pueden consultar meta, personal activo y faltantes.
+5. Ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
+6. Ejecuta la versión corregida de `supabase/user-presence.sql` si todavía no aplicaste la migración de presencia.
+7. Si el archivado operativo ya está instalado, ejecuta `supabase/operational-archive-validation.sql` después de `supabase/clear-operational-data.sql`. En instalaciones nuevas, instala primero las migraciones base de rondas/eventos y archivado.
 
 Antes de dar por terminado el despliegue, inicia sesión por separado como admin, CECOM, coordinador, supervisor y operador: confirma que CECOM ve tiendas nacionales y avisos persistentes, coordinadores solo sus regiones, y que solo admin puede gestionar usuarios, limpiar/restaurar o verificar copias. Crea un archivo pequeño de prueba, verifica la copia, restáurala y confirma que los datos reaparecen; la verificación previa ejecuta una prueba transaccional que se revierte y no deja cambios activos. No incluyas claves `service_role`, contraseñas ni datos personales reales en archivos estáticos o en el repositorio.

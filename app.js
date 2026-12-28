@@ -41,6 +41,7 @@ const state = {
 const ROLE_LABELS = {
   admin: "Administrador Nacional",
   cecom: "CECOM Nacional",
+  manager: "Gerente Nacional",
   coordinator: "Coordinador Regional",
   supervisor: "Supervisor de Tienda",
   operator: "Operador",
@@ -393,6 +394,10 @@ function setActiveNav(pageId, templateCode = "") {
 }
 
 function switchPage(pageId, templateCode = "") {
+  if (state.profile?.role === "manager" && pageId !== "dashboard") {
+    pageId = "dashboard";
+    templateCode = "";
+  }
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
   const target = $(`page-${pageId}`);
   if (target) target.classList.add("active");
@@ -485,6 +490,10 @@ function applyRolePermissions() {
   const showUsers = ["admin", "coordinator", "supervisor"].includes(role);
   const usersNav = document.querySelector('.nav-link[data-page="usuarios"]');
   if (usersNav) usersNav.style.display = showUsers ? "" : "none";
+  if (role === "manager") {
+    document.querySelectorAll(".nav-link:not([data-page='dashboard']), .sidebar-group-label")
+      .forEach((el) => { el.style.display = "none"; });
+  }
   const presenceHeader = $("userPresenceHeader");
   if (presenceHeader) presenceHeader.style.display = role === "admin" ? "" : "none";
 
@@ -506,7 +515,7 @@ function applyRolePermissions() {
     operationHistoryPanel.style.display =
       ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
-  const canViewStoreOperationCounts = ["admin", "cecom", "coordinator"].includes(role);
+  const canViewStoreOperationCounts = ["admin", "cecom", "coordinator", "manager"].includes(role);
   ["dashStoreOpened", "dashStorePreopening", "dashStoreClosed"].forEach((id) => {
     const metricCard = $(id)?.closest(".metric-card");
     if (metricCard) metricCard.style.display = canViewStoreOperationCounts ? "" : "none";
@@ -514,7 +523,7 @@ function applyRolePermissions() {
   const dashboardOperationPanel = $("dashboardStoreEventsPanel");
   if (dashboardOperationPanel) {
     dashboardOperationPanel.style.display =
-      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
+      ["admin", "cecom", "coordinator", "manager"].includes(role) ? "" : "none";
   }
   const operationNotificationsPanel = $("storeOperationNotificationsPanel");
   if (operationNotificationsPanel) {
@@ -569,7 +578,7 @@ async function loadCatalogs() {
 
   const role = state.profile.role;
   const catalogStores = stores || [];
-  if (["admin", "cecom"].includes(role)) {
+  if (["admin", "cecom", "manager"].includes(role)) {
     state.visibleStores = [...catalogStores];
   } else if (role === "coordinator") {
     state.visibleStores = catalogStores.filter(
@@ -2063,7 +2072,7 @@ function populateSelects() {
   const newRole = $("newRole");
   if (newRole) {
     let roles = [];
-    if (state.profile.role === "admin") roles = ["admin", "cecom", "coordinator", "supervisor", "operator"];
+    if (state.profile.role === "admin") roles = ["admin", "cecom", "manager", "coordinator", "supervisor", "operator"];
     else if (state.profile.role === "coordinator") roles = ["supervisor", "operator"];
     else if (state.profile.role === "supervisor") roles = ["operator"];
     newRole.innerHTML = roles.map((r) => `<option value="${r}">${ROLE_LABELS[r]}</option>`).join("");
@@ -2071,7 +2080,7 @@ function populateSelects() {
   }
   const editRole = $("editUserRole");
   if (editRole) {
-    editRole.innerHTML = ["cecom", "coordinator", "supervisor", "operator"]
+    editRole.innerHTML = ["cecom", "manager", "coordinator", "supervisor", "operator"]
       .map((role) => `<option value="${role}">${ROLE_LABELS[role]}</option>`)
       .join("");
   }
@@ -2939,7 +2948,7 @@ async function refreshDashboardStoreOperationEvents(stores) {
   const preopeningMeta = $("dashStorePreopeningMeta");
   const closedMeta = $("dashStoreClosedMeta");
   if (!panel || !tableBody || !meta) return;
-  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
+  if (!["admin", "cecom", "coordinator", "manager"].includes(state.profile?.role)) return;
   const selectedDate = $("dashboardDate")?.value || todayISO();
   const selectedDateLabel = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("es-VE");
   if (!stores.length) {
@@ -3435,6 +3444,50 @@ window.refreshAfluencia = async () => {
 
 let bootstrapping = false;
 
+function showAuthScreen(screen) {
+  $("loginForm").hidden = screen !== "login";
+  $("passwordChangeForm").hidden = screen !== "password-change";
+  $("authOverlay")?.classList.remove("hidden");
+}
+
+async function initializeAuthenticatedApp() {
+  $("authOverlay")?.classList.add("hidden");
+  applyRolePermissions();
+  await loadCatalogs();
+
+  if (state.profile.role === "manager") {
+    await window.refreshDashboardIndicators();
+    return;
+  }
+
+  await startUserPresenceHeartbeat();
+  await Promise.all([
+    loadUsers(),
+    loadFuelLogs(),
+    loadScheduleModule(),
+    loadControlFinalModule(),
+    window.refreshDashboardIndicators(),
+    window.refreshAfluencia(),
+    loadStoreOperationNotifications(),
+  ]);
+  subscribeAlarms();
+  subscribeStoreOperationEvents();
+  subscribeStoreOperationNotifications();
+
+  if (typeof window.initDynamicFormatsModule === "function") {
+    await window.initDynamicFormatsModule();
+  }
+  if (typeof window.refreshValijasModule === "function") {
+    await window.refreshValijasModule();
+  }
+  if (typeof window.refreshArqueosModule === "function") {
+    await window.refreshArqueosModule();
+  }
+  if (typeof window.refreshRondasModule === "function") {
+    window.refreshRondasModule();
+  }
+}
+
 async function bootstrapSession(session) {
   if (bootstrapping) return;
   bootstrapping = true;
@@ -3444,7 +3497,7 @@ async function bootstrapSession(session) {
         clearInterval(state.presenceHeartbeatTimer);
         state.presenceHeartbeatTimer = null;
       }
-      $("authOverlay")?.classList.remove("hidden");
+      showAuthScreen("login");
       return;
     }
 
@@ -3463,40 +3516,17 @@ async function bootstrapSession(session) {
           ? `Error consultando perfil: ${error.message}`
           : "Perfil inactivo o sin permisos.";
       }
-      $("authOverlay")?.classList.remove("hidden");
+      showAuthScreen("login");
       return;
     }
 
     state.profile = profile;
-    $("authOverlay")?.classList.add("hidden");
-    applyRolePermissions();
-    await startUserPresenceHeartbeat();
-    await loadCatalogs();
-    await Promise.all([
-      loadUsers(),
-      loadFuelLogs(),
-      loadScheduleModule(),
-      loadControlFinalModule(),
-      window.refreshDashboardIndicators(),
-      window.refreshAfluencia(),
-      loadStoreOperationNotifications(),
-    ]);
-    subscribeAlarms();
-    subscribeStoreOperationEvents();
-    subscribeStoreOperationNotifications();
-
-    if (typeof window.initDynamicFormatsModule === "function") {
-      await window.initDynamicFormatsModule();
+    if (profile.must_change_password) {
+      $("passwordChangeError").textContent = "";
+      showAuthScreen("password-change");
+      return;
     }
-    if (typeof window.refreshValijasModule === "function") {
-      await window.refreshValijasModule();
-    }
-    if (typeof window.refreshArqueosModule === "function") {
-      await window.refreshArqueosModule();
-    }
-    if (typeof window.refreshRondasModule === "function") {
-      window.refreshRondasModule();
-    }
+    await initializeAuthenticatedApp();
   } finally {
     bootstrapping = false;
   }
@@ -3751,6 +3781,39 @@ function bindEvents() {
       return;
     }
     await bootstrapSession(data.session);
+  });
+
+  $("passwordChangeForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = $("firstLoginPassword").value;
+    const confirmation = $("firstLoginPasswordConfirm").value;
+    const errorEl = $("passwordChangeError");
+    const submitBtn = $("passwordChangeSubmit");
+    if (errorEl) errorEl.textContent = "";
+    if (password !== confirmation) {
+      if (errorEl) errorEl.textContent = "Las contraseñas no coinciden.";
+      return;
+    }
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      await callManageUsers({
+        action: "change_initial_password",
+        new_password: password,
+      });
+    } catch (err) {
+      if (errorEl) errorEl.textContent = `No se pudo cambiar la contraseña: ${err.message}`;
+      if (submitBtn) submitBtn.disabled = false;
+      return;
+    }
+    state.profile.must_change_password = false;
+    $("passwordChangeForm").reset();
+    if (submitBtn) submitBtn.disabled = false;
+    try {
+      await initializeAuthenticatedApp();
+    } catch (err) {
+      console.error("La contraseña se cambió, pero no se pudo cargar la aplicación:", err);
+      showToast("Contraseña actualizada. No se pudo cargar el Resumen; recarga la página.");
+    }
   });
 
   $("logoutBtn")?.addEventListener("click", async () => {
