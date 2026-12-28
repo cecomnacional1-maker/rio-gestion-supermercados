@@ -61,7 +61,7 @@
 
     <div class="app-shell">
       <header class="topbar">
-        <button class="icon-button menu-toggle" id="menuToggle" aria-label="Mostrar u ocultar el menú" aria-expanded="true">
+        <button class="icon-button menu-toggle" id="menuToggle" aria-label="Mostrar u ocultar el menú" aria-expanded="false">
           <span></span><span></span><span></span>
         </button>
         <a class="brand" href="#" aria-label="Río Gestión, inicio">
@@ -532,6 +532,23 @@
               <label><span>TIENDA</span><select id="scheduleStoreFilter"></select></label>
             </div>
 
+            <article class="panel table-panel" style="margin-bottom:16px">
+              <div class="panel-heading schedule-list-heading">
+                <div><h2>Meta de personal por tienda</h2><p id="scheduleStaffTargetMeta">Compara el personal activo registrado con la meta establecida para cada tienda.</p></div>
+              </div>
+              <div class="metric-grid schedule-metrics">
+                <article class="metric-card"><div class="metric-top"><span class="metric-label">META DEFINIDA</span></div><strong id="scheduleStaffTargetTotal" class="metric-value">0</strong><small id="scheduleStaffTargetStores">Tiendas con meta</small></article>
+                <article class="metric-card"><div class="metric-top"><span class="metric-label">PERSONAL ACTIVO</span></div><strong id="scheduleStaffCurrentTotal" class="metric-value">0</strong><small>En las tiendas filtradas</small></article>
+                <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">PERSONAL FALTANTE</span></div><strong id="scheduleStaffMissingTotal" class="metric-value">0</strong><small id="scheduleStaffMissingStores">Tiendas bajo la meta</small></article>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Tienda</th><th>Meta</th><th>Personal activo</th><th>Faltan</th><th>Estado</th></tr></thead>
+                  <tbody id="scheduleStaffTargetTable"><tr><td colspan="5">Cargando personal...</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+
             <div class="formats-grid" id="scheduleAdminCard">
               <article class="panel">
                 <div class="panel-heading"><div><h2>Agregar personal</h2><p>Nombre y apellido, tienda, cargo y turno del día.</p></div></div>
@@ -809,6 +826,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=52"></script>
+    <script charset="utf-8" src="./app.js?v=54"></script>
   </body>
 </html>

@@ -184,6 +184,7 @@ td strong { color: var(--ink); font-weight: 700; }
 .schedule-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .schedule-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .schedule-metrics .metric-card:last-child { grid-column: span 1; }
+.sched-target-input { width: 120px; max-width: 100%; padding: 7px 9px; border: 1px solid #cbd5d8; border-radius: 8px; background: #fff; font-size: 12px; }
 .schedule-table { min-width: 900px; }
 .schedule-list-heading { align-items: flex-start; }
 .schedule-list-heading .button { flex: 0 0 auto; font-size: 9px; }

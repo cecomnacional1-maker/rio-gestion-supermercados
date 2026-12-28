@@ -45,7 +45,7 @@ La función permite que el administrador edite el nombre, rol, región/tienda y 
 - Resumen con conteo de clientes, monto recuperado, casos de hurto, tienda con más casos y tienda con mayor monto recuperado; filtros por fecha, región y tienda.
 - Vista de afluencia por día, semana o mes, con exportación CSV.
 - Formulario semanal de gasoil y cálculo del porcentaje disponible.
-- Gestión de turnos y personal con persistencia en Supabase y filtros por región/tienda.
+- Gestión de turnos y personal con persistencia en Supabase y filtros por región/tienda; la sección compara la meta de cada tienda con el personal activo registrado y calcula los faltantes.
 - Estado conectado/desconectado de cada usuario para administradores, con actualización periódica y lectura exclusiva para el rol admin.
 - Registro y conciliación de arqueos; control de retiro, entrega y diferencias de valijas con acceso RLS por tienda.
 - Registro de rondas perimetrales con fotos privadas, responsable automático, filtros por fecha/región/tienda/condición y exportación CSV.
@@ -64,10 +64,11 @@ La exportación de historial incluye afluencia, hurtos, consumos, gasoil, arqueo
 
 Para actualizar una instalación existente:
 
-1. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=52`.
+1. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=53`.
 2. Despliega la Edge Function `manage-users` actualizada.
-3. En Supabase SQL Editor, ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
-4. Ejecuta la versión corregida de `supabase/user-presence.sql` si todavía no aplicaste la migración de presencia.
-5. Si el archivado operativo ya está instalado, ejecuta `supabase/operational-archive-validation.sql` después de `supabase/clear-operational-data.sql`. En instalaciones nuevas, instala primero las migraciones base de rondas/eventos y archivado.
+3. En Supabase SQL Editor, ejecuta (o vuelve a ejecutar) `supabase/store-staff-targets.sql` para habilitar y restringir al administrador la edición de metas por tienda en Horarios y asistencia. Los demás roles solo pueden consultar meta, personal activo y faltantes.
+4. Ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
+5. Ejecuta la versión corregida de `supabase/user-presence.sql` si todavía no aplicaste la migración de presencia.
+6. Si el archivado operativo ya está instalado, ejecuta `supabase/operational-archive-validation.sql` después de `supabase/clear-operational-data.sql`. En instalaciones nuevas, instala primero las migraciones base de rondas/eventos y archivado.
 
 Antes de dar por terminado el despliegue, inicia sesión por separado como admin, CECOM, coordinador, supervisor y operador: confirma que CECOM ve tiendas nacionales y avisos persistentes, coordinadores solo sus regiones, y que solo admin puede gestionar usuarios, limpiar/restaurar o verificar copias. Crea un archivo pequeño de prueba, verifica la copia, restáurala y confirma que los datos reaparecen; la verificación previa ejecuta una prueba transaccional que se revierte y no deja cambios activos. No incluyas claves `service_role`, contraseñas ni datos personales reales en archivos estáticos o en el repositorio.

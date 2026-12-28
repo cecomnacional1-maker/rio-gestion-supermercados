@@ -397,7 +397,7 @@ function switchPage(pageId, templateCode = "") {
   const target = $(`page-${pageId}`);
   if (target) target.classList.add("active");
   setActiveNav(pageId, templateCode);
-  document.body.classList.remove("menu-open");
+  closeNavigationMenu();
 
   if (pageId === "horarios") {
     loadScheduleModule();
@@ -435,6 +435,31 @@ function switchPage(pageId, templateCode = "") {
 
 function canEditSchedule() {
   return ["admin", "coordinator", "supervisor"].includes(state.profile?.role);
+}
+
+function setNavigationMenuOpen(open) {
+  const workspace = document.querySelector(".workspace");
+  const sidebar = $("sidebar");
+  const scrim = $("scrim");
+  const toggle = $("menuToggle");
+  const isMobile = window.matchMedia("(max-width: 760px)").matches;
+
+  if (isMobile) {
+    sidebar?.classList.toggle("open", open);
+    scrim?.classList.toggle("visible", open);
+    workspace?.classList.remove("sidebar-collapsed");
+  } else {
+    workspace?.classList.toggle("sidebar-collapsed", !open);
+    sidebar?.classList.remove("open");
+    scrim?.classList.remove("visible");
+  }
+  toggle?.setAttribute("aria-expanded", String(open));
+}
+
+function closeNavigationMenu() {
+  if (window.matchMedia("(max-width: 760px)").matches) {
+    setNavigationMenuOpen(false);
+  }
 }
 
 function applyRolePermissions() {
@@ -2169,7 +2194,8 @@ function renderScheduleTable() {
   if (!tbody) return;
 
   const editable = canEditSchedule();
-  const visibleStoreIds = new Set(getFilteredScheduleStores().map((s) => Number(s.id)));
+  const filteredStores = getFilteredScheduleStores();
+  const visibleStoreIds = new Set(filteredStores.map((s) => Number(s.id)));
   const storeMap = new Map(state.stores.map((s) => [Number(s.id), s.name]));
   const positions = getAvailablePositions();
   const shifts = getAvailableShifts();
@@ -2249,6 +2275,11 @@ function renderScheduleTable() {
   if ($("scheduleAperturaCount")) $("scheduleAperturaCount").textContent = String(apertura);
   if ($("scheduleIntermedioCount")) $("scheduleIntermedioCount").textContent = String(intermedio);
   if ($("scheduleCierreLibreCount")) $("scheduleCierreLibreCount").textContent = `${cierre} / ${libre}`;
+  renderScheduleStaffTargets(
+    filteredStores,
+    staffRows,
+    state.profile?.role === "admin"
+  );
 
   tbody.querySelectorAll("[data-assign-staff]").forEach((sel) => {
     sel.addEventListener("change", async () => {
@@ -2296,6 +2327,148 @@ function renderScheduleTable() {
       if (error) return showToast("Error eliminando persona: " + error.message);
       showToast("Persona eliminada.");
       await loadScheduleModule();
+    });
+  });
+}
+
+function renderScheduleStaffTargets(stores, staffRows, editable) {
+  const tbody = $("scheduleStaffTargetTable");
+  if (!tbody) return;
+  tbody.replaceChildren();
+
+  const activeCountByStore = new Map();
+  staffRows.forEach((person) => {
+    if (!person.active) return;
+    const storeId = Number(person.store_id);
+    activeCountByStore.set(storeId, (activeCountByStore.get(storeId) || 0) + 1);
+  });
+
+  const hasTarget = (store) =>
+    store.staff_target !== null &&
+    store.staff_target !== undefined &&
+    Number.isInteger(Number(store.staff_target));
+  const configuredStores = stores.filter(hasTarget);
+  const targetTotal = configuredStores.reduce(
+    (total, store) => total + Number(store.staff_target),
+    0
+  );
+  const currentTotal = stores.reduce(
+    (total, store) => total + (activeCountByStore.get(Number(store.id)) || 0),
+    0
+  );
+  const missingTotal = configuredStores.reduce(
+    (total, store) =>
+      total + Math.max(0, Number(store.staff_target) - (activeCountByStore.get(Number(store.id)) || 0)),
+    0
+  );
+  const storesUnderTarget = configuredStores.filter(
+    (store) =>
+      Number(store.staff_target) > (activeCountByStore.get(Number(store.id)) || 0)
+  ).length;
+
+  if ($("scheduleStaffTargetTotal")) {
+    $("scheduleStaffTargetTotal").textContent = formatNum(targetTotal);
+  }
+  if ($("scheduleStaffTargetStores")) {
+    $("scheduleStaffTargetStores").textContent =
+      `${configuredStores.length} de ${stores.length} tiendas con meta definida`;
+  }
+  if ($("scheduleStaffCurrentTotal")) {
+    $("scheduleStaffCurrentTotal").textContent = formatNum(currentTotal);
+  }
+  if ($("scheduleStaffMissingTotal")) {
+    $("scheduleStaffMissingTotal").textContent = formatNum(missingTotal);
+  }
+  if ($("scheduleStaffMissingStores")) {
+    $("scheduleStaffMissingStores").textContent = `${storesUnderTarget} tienda(s) bajo la meta`;
+  }
+  if ($("scheduleStaffTargetMeta")) {
+    $("scheduleStaffTargetMeta").textContent = editable
+      ? "Define la meta por tienda. El conteo considera el personal activo registrado, no el turno seleccionado."
+      : "El conteo considera el personal activo registrado, no el turno seleccionado.";
+  }
+
+  if (!stores.length) {
+    setEmptyTableRow(tbody, "No hay tiendas en los filtros seleccionados.", 5);
+    return;
+  }
+
+  stores.forEach((store) => {
+    const target = hasTarget(store)
+      ? Number(store.staff_target)
+      : null;
+    const current = activeCountByStore.get(Number(store.id)) || 0;
+    const missing = target === null ? null : Math.max(0, target - current);
+    const row = document.createElement("tr");
+    const storeCell = document.createElement("td");
+    storeCell.textContent = store.name;
+    row.append(storeCell);
+
+    const targetCell = document.createElement("td");
+    if (editable) {
+      const input = document.createElement("input");
+      input.className = "sched-target-input";
+      input.type = "number";
+      input.min = "0";
+      input.step = "1";
+      input.value = target === null ? "" : String(target);
+      input.placeholder = "Definir meta";
+      input.setAttribute("aria-label", `Meta de personal para ${store.name}`);
+      input.dataset.staffTargetStore = String(store.id);
+      targetCell.append(input);
+    } else {
+      targetCell.textContent = target === null ? "No definida" : formatNum(target);
+    }
+    row.append(targetCell);
+
+    const currentCell = document.createElement("td");
+    currentCell.textContent = formatNum(current);
+    row.append(currentCell);
+
+    const missingCell = document.createElement("td");
+    missingCell.textContent = missing === null ? "—" : formatNum(missing);
+    row.append(missingCell);
+
+    const statusCell = document.createElement("td");
+    const statusTag = document.createElement("span");
+    statusTag.className = `status-tag ${target !== null && missing === 0 ? "success" : ""}`;
+    statusTag.textContent = target === null
+      ? "Sin meta"
+      : missing === 0
+        ? "Meta cumplida"
+        : "Personal faltante";
+    statusCell.append(statusTag);
+    row.append(statusCell);
+    tbody.append(row);
+  });
+
+  tbody.querySelectorAll("[data-staff-target-store]").forEach((input) => {
+    input.addEventListener("change", async () => {
+      const storeId = Number(input.dataset.staffTargetStore);
+      const rawValue = input.value.trim();
+      const target = rawValue === "" ? null : Number(rawValue);
+      if (target !== null && (!Number.isInteger(target) || target < 0)) {
+        showToast("La meta debe ser un número entero igual o mayor que cero.");
+        input.value = "";
+        return;
+      }
+
+      input.disabled = true;
+      try {
+        const { error } = await sb.rpc("set_store_staff_target", {
+          p_store_id: storeId,
+          p_staff_target: target,
+        });
+        if (error) throw error;
+        const store = state.visibleStores.find((item) => Number(item.id) === storeId);
+        if (store) store.staff_target = target;
+        showToast("Meta de personal actualizada.");
+        renderScheduleTable();
+      } catch (error) {
+        console.error("Error guardando meta de personal:", error);
+        showToast(`No se pudo guardar la meta: ${error.message || error}`);
+        input.disabled = false;
+      }
     });
   });
 }
@@ -3495,8 +3668,17 @@ function bindEvents() {
     btn.addEventListener("click", () => switchPage(btn.dataset.go));
   });
 
-  $("menuToggle")?.addEventListener("click", () => document.body.classList.toggle("menu-open"));
-  $("scrim")?.addEventListener("click", () => document.body.classList.remove("menu-open"));
+  $("menuToggle")?.addEventListener("click", () => {
+    const isExpanded = window.matchMedia("(max-width: 760px)").matches
+      ? $("sidebar")?.classList.contains("open")
+      : $("menuToggle")?.getAttribute("aria-expanded") === "true";
+    setNavigationMenuOpen(!isExpanded);
+  });
+  $("scrim")?.addEventListener("click", closeNavigationMenu);
+  window.addEventListener("resize", () => {
+    setNavigationMenuOpen(!window.matchMedia("(max-width: 760px)").matches);
+  });
+  setNavigationMenuOpen(!window.matchMedia("(max-width: 760px)").matches);
 
   $("loginForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
