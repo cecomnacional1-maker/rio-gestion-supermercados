@@ -984,6 +984,125 @@ async function fetchCashRows(table, columns, storeIds, orderColumn, status = "",
   return rows;
 }
 
+async function refreshDashboardCashOperations(stores) {
+  const tableBody = $("cashOpsDashboardTable");
+  const summaryMeta = $("cashOpsSummaryMeta");
+  const storeIds = stores.map((store) => Number(store.id));
+  const setMetric = (id, value) => {
+    const element = $(id);
+    if (element) element.textContent = value;
+  };
+  const regionNameById = new Map((state.regions || []).map((region) => [
+    String(region.id),
+    region.name,
+  ]));
+  const storeCounts = new Map(storeIds.map((id) => [
+    id,
+    { arqPending: 0, valijaTransit: 0, arqDifferences: 0, valijaDifferences: 0 },
+  ]));
+
+  const renderError = (error) => {
+    const message = error?.message || String(error);
+    setMetric("dashCashArqPending", "—");
+    setMetric("dashCashValijaTransit", "—");
+    setMetric("dashCashDifferences", "—");
+    if (summaryMeta) summaryMeta.textContent = `No se pudo cargar el resumen: ${message}`;
+    if (tableBody) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 7;
+      cell.textContent = `Error al cargar arqueos y valijas: ${message}`;
+      row.append(cell);
+      tableBody.replaceChildren(row);
+    }
+    console.error("Error cargando el resumen de arqueos y valijas", error);
+  };
+
+  if (!storeIds.length) {
+    setMetric("dashCashArqPending", "0");
+    setMetric("dashCashValijaTransit", "0");
+    setMetric("dashCashDifferences", "0");
+    if (summaryMeta) summaryMeta.textContent = "No hay tiendas disponibles con los filtros seleccionados.";
+    if (tableBody) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 7;
+      cell.textContent = "No hay tiendas en este filtro.";
+      row.append(cell);
+      tableBody.replaceChildren(row);
+    }
+    return;
+  }
+
+  try {
+    const [pendingArqueos, transitValijas, arqueoDifferences, valijaDifferences] = await Promise.all([
+      fetchCashRows("cash_arqueos", "store_id", storeIds, "created_at", "pending_visual"),
+      fetchCashRows("cash_valijas", "store_id", storeIds, "created_at", "in_transit"),
+      fetchCashRows("cash_arqueos", "store_id", storeIds, "created_at", "with_difference"),
+      fetchCashRows("cash_valijas", "store_id", storeIds, "created_at", "with_difference"),
+    ]);
+    const addCounts = (rows, key) => rows.forEach((row) => {
+      const counts = storeCounts.get(Number(row.store_id));
+      if (counts) counts[key] += 1;
+    });
+    addCounts(pendingArqueos, "arqPending");
+    addCounts(transitValijas, "valijaTransit");
+    addCounts(arqueoDifferences, "arqDifferences");
+    addCounts(valijaDifferences, "valijaDifferences");
+
+    const total = (key) => Array.from(storeCounts.values()).reduce((sum, counts) => sum + counts[key], 0);
+    setMetric("dashCashArqPending", formatNum(total("arqPending")));
+    setMetric("dashCashValijaTransit", formatNum(total("valijaTransit")));
+    setMetric("dashCashDifferences", formatNum(total("arqDifferences") + total("valijaDifferences")));
+    if (summaryMeta) summaryMeta.textContent = "Pendientes actuales y diferencias registradas, sin límite de fecha; se aplican los filtros de región y tienda.";
+
+    if (tableBody) {
+      tableBody.replaceChildren();
+      stores.forEach((store) => {
+        const counts = storeCounts.get(Number(store.id));
+        const differenceCount = counts.arqDifferences + counts.valijaDifferences;
+        const row = document.createElement("tr");
+        const cells = [
+          store.name,
+          regionNameById.get(String(store.region_id)) || "—",
+          formatNum(counts.arqPending),
+          formatNum(counts.valijaTransit),
+          formatNum(counts.arqDifferences),
+          formatNum(counts.valijaDifferences),
+          differenceCount
+            ? "Con diferencia"
+            : counts.arqPending
+              ? "Pendiente"
+              : counts.valijaTransit
+                ? "En tránsito"
+                : "Al día",
+        ];
+        cells.forEach((value, index) => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          if (index === 0) {
+            const name = document.createElement("strong");
+            name.textContent = value;
+            cell.replaceChildren(name);
+          }
+          row.append(cell);
+        });
+        tableBody.append(row);
+      });
+      if (!stores.length) {
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 7;
+        cell.textContent = "No hay tiendas en este filtro.";
+        row.append(cell);
+        tableBody.append(row);
+      }
+    }
+  } catch (error) {
+    renderError(error);
+  }
+}
+
 function fillPendingCashSelect(selectId, records, labelForRecord, prompt) {
   const select = $(selectId);
   if (!select) return;
@@ -1820,6 +1939,8 @@ window.refreshDashboardIndicators = async () => {
     (store) => !selectedStoreId || String(store.id) === selectedStoreId
   );
   const dashboardStoreIds = new Set(dashboardStores.map((store) => Number(store.id)));
+
+  await refreshDashboardCashOperations(dashboardStores);
 
   const { data: tpls } = await sb
     .from("form_templates")
