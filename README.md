@@ -34,13 +34,18 @@ Después de aplicar la configuración base de RLS:
 
 La función permite que el administrador edite el nombre, rol, región/tienda y estado de cuentas subordinadas. El nombre de usuario no se modifica desde la interfaz.
 
-### Recepción, CENDIs y roles asignados
+### Roles y permisos de las cuentas
 
-Después de instalar las tablas y políticas base, ejecuta `supabase/reception-access-and-data.sql`. Esta migración agrega **CENDI Guatire** a Capital y **CENDI 4 de Mayo** a Insular, crea la tabla de recepciones y agrega los roles `cecom_operator` e `inspector`.
+Después de instalar las tablas y políticas base, ejecuta `supabase/reception-access-and-data.sql`. Esta migración agrega **CENDI Guatire** a Capital y **CENDI 4 de Mayo** a Insular, crea la tabla de recepciones y agrega los roles iniciales de acceso limitado. Luego aplica `supabase/role-access-refinements.sql` para configurar el alcance final; convierte a **Operador CENDI** las cuentas `cecom_operator` ya asignadas correctamente a un CENDI.
 
-- `cecom_operator` debe asignarse a uno de esos CENDIs; solo tendrá Recepción, Gasoil, Horarios de consulta, Historial/exportaciones y Ronda perimetral para su CENDI.
-- `inspector` se asigna a una sola tienda; solo puede crear registros de Recepción para esa ubicación, sin leer ni modificar los registros existentes.
-- En Usuarios y permisos, edita las cuentas existentes de CECOM y asígnales el rol **Operador CECOM** y su CENDI. Asigna a cada inspector el rol **Inspector** y su tienda.
+- **Administrador:** acceso completo; se permiten como máximo dos cuentas.
+- **Gerente Nacional:** consulta todas las secciones y tiendas, sin editar ni configurar.
+- **Coordinador:** acceso de gestión dentro de su región; puede crear supervisores, operadores e inspectores.
+- **Supervisor de Tienda:** alcance de su tienda; puede editar horarios y agregar inspectores, pero no modificar metas de personal.
+- **Operador CECOM:** alcance de una tienda regular; solo puede registrar y consultar los formatos de conteo de clientes, hurtos y consumos. No administra usuarios.
+- **Operador CENDI:** se asigna a un CENDI; solo accede a Control de Recepción y Rondas Perimetrales de ese CENDI.
+- **Inspector:** se asigna a una tienda; únicamente puede registrar llegadas en Recepción, sin consultar ni modificar el historial.
+- En Usuarios y permisos, asigna cada cuenta al rol y la tienda/región correctos. Los dos roles CECOM/CENDI son distintos; un Operador CENDI debe asignarse a una tienda marcada como CENDI.
 - El color personal se puede definir desde la edición de la cuenta cuando tengas los colores.
 
 El proyecto de Apps Script recibido usa Firebase Authentication y Google Sheets; no comparte usuarios ni datos con Supabase. Esta integración usa las cuentas de Río Gestión en Supabase. Las cuentas antiguas deben volver a crearse desde Usuarios y permisos con contraseñas temporales; los movimientos históricos de la hoja de cálculo no se importan automáticamente y permanecen en la hoja.
@@ -58,7 +63,7 @@ El proyecto de Apps Script recibido usa Firebase Authentication y Google Sheets;
 - Control de Recepción integrado con Supabase: registro de llegada, avance portón/muelle/salida, resumen, historial y exportación CSV.
 - Registro de preaperturas, aperturas y cierres con responsable automático y avisos en tiempo real; el Resumen muestra el estado de cada tienda según el último movimiento de la fecha seleccionada.
 - El rol CECOM Nacional puede consultar el Resumen y el historial de aperturas, preaperturas y cierres de todas las tiendas, sin recibir permisos administrativos.
-- El rol Gerente Nacional ve el Resumen nacional y su desglose por tienda, sin acceso a otros módulos ni permisos para editar.
+- El rol Gerente Nacional puede consultar todos los módulos y tiendas, pero no editar datos ni configuraciones.
 - Las cuentas nuevas usan una contraseña temporal asignada al crearlas y deben cambiarla en su primer ingreso.
 - Avisos persistentes de movimientos de tiendas para administradores, CECOM Nacional y coordinadores de la región; cada destinatario puede marcar avisos como leídos.
 - Identidad de quien registra guardada como nombre histórico en formularios, gasoil, alertas, arqueos, valijas y turnos.
@@ -75,12 +80,13 @@ Para actualizar una instalación existente:
 
 1. En Supabase SQL Editor, ejecuta `supabase/manager-dashboard-and-first-password.sql` después de las migraciones base del Resumen, arqueos, valijas y eventos de tiendas. La migración agrega el rol de gerente, los permisos de lectura nacional del Resumen y el indicador de cambio de contraseña inicial; detiene la ejecución si faltan tablas o RLS.
 2. Ejecuta `supabase/reception-access-and-data.sql` después de que existan `profiles`, `stores`, `regions`, `fuel_reports`, `form_submissions`, `perimeter_rounds`, las tablas de horarios y los módulos de arqueos/valijas.
-3. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=59`.
-4. Despliega la Edge Function `manage-users` actualizada.
-5. En Usuarios y permisos, cambia las cuentas que correspondan a **Operador CECOM** o **Inspector** y asígnales la ubicación.
-6. En Supabase SQL Editor, ejecuta (o vuelve a ejecutar) `supabase/store-staff-targets.sql` para habilitar y restringir al administrador la edición de metas por tienda en Horarios y asistencia. Los demás roles solo pueden consultar meta, personal activo y faltantes.
-7. Ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
-8. Ejecuta la versión corregida de `supabase/user-presence.sql` si todavía no aplicaste la migración de presencia.
-9. Si el archivado operativo ya está instalado, ejecuta `supabase/operational-archive-validation.sql` después de `supabase/clear-operational-data.sql`. En instalaciones nuevas, instala primero las migraciones base de rondas/eventos y archivado.
+3. Ejecuta `supabase/role-access-refinements.sql` para habilitar Operador CENDI, limitar formatos/tiendas, extender la vista de solo lectura del gerente y fijar el máximo de dos administradores.
+4. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=60`.
+5. Despliega la Edge Function `manage-users` actualizada.
+6. En Usuarios y permisos, asigna cada usuario a su rol y ubicación; un usuario CENDI debe usar el rol **Operador CENDI**.
+7. En Supabase SQL Editor, ejecuta (o vuelve a ejecutar) `supabase/store-staff-targets.sql` para permitir solo al administrador editar metas por tienda en Horarios y asistencia.
+8. Ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
+9. Ejecuta la versión corregida de `supabase/user-presence.sql` si todavía no aplicaste la migración de presencia.
+10. Si el archivado operativo ya está instalado, ejecuta `supabase/operational-archive-validation.sql` después de `supabase/clear-operational-data.sql`. En instalaciones nuevas, instala primero las migraciones base de rondas/eventos y archivado.
 
-Antes de dar por terminado el despliegue, inicia sesión por separado como admin, CECOM, coordinador, supervisor y operador: confirma que CECOM ve tiendas nacionales y avisos persistentes, coordinadores solo sus regiones, y que solo admin puede gestionar usuarios, limpiar/restaurar o verificar copias. Crea un archivo pequeño de prueba, verifica la copia, restáurala y confirma que los datos reaparecen; la verificación previa ejecuta una prueba transaccional que se revierte y no deja cambios activos. No incluyas claves `service_role`, contraseñas ni datos personales reales en archivos estáticos o en el repositorio.
+Antes de dar por terminado el despliegue, prueba cada rol por separado: confirma que el gerente solo consulte, coordinadores trabajen dentro de su región, supervisores editen horarios pero no metas, CECOM registre solo formatos en su tienda, CENDI use solo Recepción y Rondas, e Inspectores solo registren llegadas. Confirma también que no se creen más de dos administradores. No incluyas claves `service_role`, contraseñas ni datos personales reales en archivos estáticos o en el repositorio.
