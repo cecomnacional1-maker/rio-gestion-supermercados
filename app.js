@@ -477,6 +477,11 @@ function applyRolePermissions() {
     operationHistoryPanel.style.display =
       ["admin", "coordinator"].includes(role) ? "" : "none";
   }
+  const canViewStoreOperationCounts = ["admin", "coordinator"].includes(role);
+  ["dashStoreOpened", "dashStorePreopening"].forEach((id) => {
+    const metricCard = $(id)?.closest(".metric-card");
+    if (metricCard) metricCard.style.display = canViewStoreOperationCounts ? "" : "none";
+  });
   const dashboardOperationPanel = $("dashboardStoreEventsPanel");
   if (dashboardOperationPanel) {
     dashboardOperationPanel.style.display =
@@ -1127,7 +1132,7 @@ function renderStoreOperationEventRows(rows) {
       formatCashDate(record.created_at),
       record.store_name || store?.name || `Tienda ${record.store_id}`,
       store ? regionById.get(String(store.region_id)) || "—" : "—",
-      record.event_type === "opening" ? "Apertura" : "Cierre",
+      storeOperationEventLabel(record.event_type),
       record.created_by_name || "Usuario",
       record.observation || "—",
     ].forEach((value) => {
@@ -1198,7 +1203,7 @@ async function loadStoreOperationEvents() {
       const regionById = new Map(state.regions.map((region) => [String(region.id), region.name]));
       const storeById = new Map(state.visibleStores.map((store) => [String(store.id), store]));
       downloadCsv(
-        `aperturas-cierres-${fromDate || "inicio"}-${toDate || "hoy"}.csv`,
+        `operacion-tiendas-${fromDate || "inicio"}-${toDate || "hoy"}.csv`,
         ["Fecha", "Tienda", "Región", "Evento", "Registrado por", "Observación"],
         rows.map((record) => {
           const store = storeById.get(String(record.store_id));
@@ -1206,7 +1211,7 @@ async function loadStoreOperationEvents() {
             record.created_at,
             record.store_name || store?.name || `Tienda ${record.store_id}`,
             store ? regionById.get(String(store.region_id)) || "" : "",
-            record.event_type === "opening" ? "Apertura" : "Cierre",
+            storeOperationEventLabel(record.event_type),
             record.created_by_name || "Usuario",
             record.observation || "",
           ];
@@ -1214,7 +1219,7 @@ async function loadStoreOperationEvents() {
       );
     };
   } catch (error) {
-    console.error("Error consultando avisos de apertura y cierre:", error);
+    console.error("Error consultando movimientos de tienda:", error);
     status.textContent = `No se pudieron cargar los avisos: ${error.message || error}`;
     if (meta) meta.textContent = "Consulta fallida";
     setEmptyTableRow($("storeOperationHistoryTable"), `Error: ${error.message || error}`, 6);
@@ -1331,7 +1336,7 @@ async function saveStoreOperationEvent(event) {
       status.textContent =
         "Evento guardado con tu nombre. Los administradores y coordinadores regionales conectados recibirán el aviso en tiempo real.";
     }
-    showToast("Apertura/cierre registrado.");
+    showToast("Movimiento de tienda registrado.");
     form.reset();
     setCurrentUserStoreDefault("storeOperationStore");
     if ($("storeOperationActor")) $("storeOperationActor").value = getActorName();
@@ -1339,9 +1344,9 @@ async function saveStoreOperationEvent(event) {
       await loadStoreOperationEvents();
     }
   } catch (error) {
-    console.error("Error guardando aviso de apertura/cierre:", error);
+    console.error("Error guardando movimiento de tienda:", error);
     if (status) status.textContent = `No se pudo registrar el evento: ${error.message || error}`;
-    showToast(`Error registrando apertura/cierre: ${error.message || error}`);
+    showToast(`Error registrando movimiento de tienda: ${error.message || error}`);
   } finally {
     if (submitButton) submitButton.disabled = false;
   }
@@ -1443,6 +1448,14 @@ function formatCashDate(value) {
   if (!value) return "—";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString("es-VE");
+}
+
+function storeOperationEventLabel(eventType) {
+  return {
+    pre_opening: "Preapertura",
+    opening: "Apertura",
+    closing: "Cierre",
+  }[eventType] || "Evento";
 }
 
 function cashStatusLabel(status) {
@@ -2435,7 +2448,7 @@ function subscribeStoreOperationEvents() {
       (payload) => {
         const record = payload.new || {};
         if (record.is_restoration) return;
-        const eventLabel = record.event_type === "opening" ? "apertura" : "cierre";
+        const eventLabel = storeOperationEventLabel(record.event_type).toLowerCase();
         const storeName =
           record.store_name ||
           state.visibleStores.find((store) => String(store.id) === String(record.store_id))?.name ||
@@ -2466,29 +2479,78 @@ async function refreshDashboardStoreOperationEvents(stores) {
   const panel = $("dashboardStoreEventsPanel");
   const tableBody = $("dashboardStoreEventsTable");
   const meta = $("dashboardStoreEventsMeta");
+  const openedMetric = $("dashStoreOpened");
+  const preopeningMetric = $("dashStorePreopening");
+  const openedMeta = $("dashStoreOpenedMeta");
+  const preopeningMeta = $("dashStorePreopeningMeta");
   if (!panel || !tableBody || !meta) return;
   if (!["admin", "coordinator"].includes(state.profile?.role)) return;
+  const selectedDate = $("dashboardDate")?.value || todayISO();
+  const selectedDateLabel = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("es-VE");
   if (!stores.length) {
     meta.textContent = "No hay tiendas en los filtros seleccionados.";
     setEmptyTableRow(tableBody, "No hay tiendas en este filtro.", 6);
+    if (openedMetric) openedMetric.textContent = "0";
+    if (preopeningMetric) preopeningMetric.textContent = "0";
+    if (openedMeta) openedMeta.textContent = `0 tiendas · ${selectedDateLabel}`;
+    if (preopeningMeta) preopeningMeta.textContent = `0 tiendas · ${selectedDateLabel}`;
     return;
   }
 
   meta.textContent = "Consultando los 20 avisos más recientes...";
   try {
-    const { data, error } = await sb
+    const storeIds = stores.map((store) => store.id);
+    const [recentResult, dayEvents] = await Promise.all([
+      sb
       .from("store_operation_events")
       .select("store_id,store_name,event_type,observation,created_by_name,created_at")
-      .in("store_id", stores.map((store) => store.id))
+      .in("store_id", storeIds)
       .eq("is_restoration", false)
       .order("created_at", { ascending: false })
-      .limit(20);
-    if (error) throw error;
+      .limit(20),
+      (async () => {
+        const events = [];
+        const pageSize = 1000;
+        const from = new Date(`${selectedDate}T00:00:00`).toISOString();
+        const to = new Date(`${selectedDate}T23:59:59.999`).toISOString();
+        for (let offset = 0; ; offset += pageSize) {
+          const { data, error } = await sb
+            .from("store_operation_events")
+            .select("id,store_id,event_type,created_at")
+            .in("store_id", storeIds)
+            .eq("is_restoration", false)
+            .gte("created_at", from)
+            .lte("created_at", to)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .range(offset, offset + pageSize - 1);
+          if (error) throw error;
+          events.push(...(data || []));
+          if (!data || data.length < pageSize) break;
+        }
+        return events;
+      })(),
+    ]);
+    if (recentResult.error) throw recentResult.error;
 
-    const events = data || [];
+    const latestEventByStore = new Map();
+    dayEvents.forEach((event) => {
+      const storeId = String(event.store_id);
+      if (!latestEventByStore.has(storeId)) latestEventByStore.set(storeId, event);
+    });
+    const openedCount = Array.from(latestEventByStore.values())
+      .filter((event) => event.event_type === "opening").length;
+    const preopeningCount = Array.from(latestEventByStore.values())
+      .filter((event) => event.event_type === "pre_opening").length;
+    if (openedMetric) openedMetric.textContent = formatNum(openedCount);
+    if (preopeningMetric) preopeningMetric.textContent = formatNum(preopeningCount);
+    if (openedMeta) openedMeta.textContent = `de ${stores.length} tiendas · ${selectedDateLabel}`;
+    if (preopeningMeta) preopeningMeta.textContent = `de ${stores.length} tiendas · ${selectedDateLabel}`;
+
+    const events = recentResult.data || [];
     tableBody.replaceChildren();
     if (!events.length) {
-      meta.textContent = "Aún no hay aperturas o cierres registrados en las tiendas filtradas.";
+      meta.textContent = `Sin movimientos recientes en las tiendas filtradas · conteo del ${selectedDateLabel}.`;
       setEmptyTableRow(tableBody, "No hay avisos recientes.", 6);
       return;
     }
@@ -2502,7 +2564,7 @@ async function refreshDashboardStoreOperationEvents(stores) {
         formatCashDate(record.created_at),
         record.store_name || store?.name || `Tienda ${record.store_id}`,
         store ? regionById.get(String(store.region_id)) || "—" : "—",
-        record.event_type === "opening" ? "Apertura" : "Cierre",
+        storeOperationEventLabel(record.event_type),
         record.created_by_name || "Usuario",
         record.observation || "—",
       ].forEach((value) => {
@@ -2512,10 +2574,14 @@ async function refreshDashboardStoreOperationEvents(stores) {
       });
       tableBody.append(row);
     });
-    meta.textContent = `Últimos ${events.length} avisos · se actualiza en vivo con los filtros de región y tienda.`;
+    meta.textContent = `Últimos ${events.length} avisos · indicadores del ${selectedDateLabel} · actualizado en vivo con los filtros de región y tienda.`;
   } catch (error) {
-    console.error("Error cargando aperturas y cierres del Resumen:", error);
+    console.error("Error cargando movimientos de tienda del Resumen:", error);
     meta.textContent = `No se pudo cargar el resumen en vivo: ${error.message || error}`;
+    if (openedMetric) openedMetric.textContent = "—";
+    if (preopeningMetric) preopeningMetric.textContent = "—";
+    if (openedMeta) openedMeta.textContent = "Error consultando aperturas";
+    if (preopeningMeta) preopeningMeta.textContent = "Error consultando preaperturas";
     setEmptyTableRow(tableBody, `Error: ${error.message || error}`, 6);
   }
 }
@@ -2605,7 +2671,6 @@ window.refreshDashboardIndicators = async () => {
 
   const totalTiendas = dashboardStores.length;
   if ($("dashTotal")) $("dashTotal").textContent = formatNum(totalClientes);
-  if ($("dashCoverage")) $("dashCoverage").textContent = `${cliLatest.size} / ${totalTiendas}`;
   if ($("dashScope")) {
     const regionName = state.regions.find(
       (region) => String(region.id) === String(selectedRegionId)
@@ -2687,14 +2752,8 @@ window.refreshDashboardIndicators = async () => {
   // 2. Arqueos en visual
   const arqRows = rows.filter((r) => r.template_id === idByCode["ARQ-PMV"]);
   const arqOpen = arqRows.filter((r) => r.status === "abierto");
-  const lastArq = arqRows[0];
 
   if ($("dashArqOpen")) $("dashArqOpen").textContent = `${arqOpen.length}`;
-  if ($("dashArqLastStore")) {
-    $("dashArqLastStore").textContent = lastArq
-      ? storeMap.get(Number(lastArq.store_id)) || `Tienda ${lastArq.store_id}`
-      : "Sin arqueo";
-  }
   if ($("dashArqStatus")) {
     $("dashArqStatus").textContent = arqOpen.length === 0 ? "Visual al día" : `${arqOpen.length} en visual`;
   }

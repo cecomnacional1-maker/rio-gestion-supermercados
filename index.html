@@ -88,7 +88,7 @@
             <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span> Resumen</button>
             <button class="nav-link" data-page="afluencia"><span class="nav-icon">↗</span> Afluencia de clientes</button>
             <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
-            <button class="nav-link" data-page="aperturas-cierres"><span class="nav-icon">◷</span> Aperturas y cierres</button>
+            <button class="nav-link" data-page="aperturas-cierres"><span class="nav-icon">◷</span> Operación de tiendas</button>
             <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Ronda perimetral</button>
 
             <div class="sidebar-group-label">Formatos activos (6)</div>
@@ -133,9 +133,9 @@
             </div>
             <div class="metric-grid">
               <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">♧</span><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="dashTotal" class="metric-value">—</strong><small id="dashScope">En tiendas seleccionadas</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">CONTEOS DE CLIENTES REPORTADOS</span></div><strong id="dashCoverage" class="metric-value">—</strong><small id="dashPending">Tiendas que enviaron afluencia en el período</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">↗</span><span class="metric-label">TIENDAS APERTURADAS</span></div><strong id="dashStoreOpened" class="metric-value">—</strong><small id="dashStoreOpenedMeta">Según el último evento del día</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">TIENDAS EN PREAPERTURA</span></div><strong id="dashStorePreopening" class="metric-value">—</strong><small id="dashStorePreopeningMeta">Antes de abrir · según el último evento del día</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">⇄</span><span class="metric-label">ARQUEOS EN VISUAL</span></div><strong id="dashArqOpen" class="metric-value">—</strong><small id="dashArqStatus">Pendientes por conciliar</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">ÚLTIMO ARQUEO DE CAJA</span></div><strong id="dashArqLastStore" class="metric-value">—</strong><small>Tienda del arqueo de efectivo más reciente</small></article>
               <article class="metric-card recovery-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MONTO RECUPERADO</span></div><strong id="dashRecovered" class="metric-value">—</strong><small id="dashRecoveryPeriod">Control final en el período</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">CASOS DE HURTO</span></div><strong id="dashTheftCases" class="metric-value">—</strong><small id="dashTheftPeriod">Casos detectados en el período</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon amber">★</span><span class="metric-label">MÁS HURTOS DETECTADOS</span></div><strong id="dashTopTheftStore" class="metric-value">—</strong><small id="dashTopTheftCount">Tienda con más casos en el período</small></article>
@@ -158,7 +158,7 @@
             </article>
             <article class="panel history-panel" id="dashboardStoreEventsPanel" style="display:none">
               <div class="panel-heading">
-                <div><h2>Aperturas y cierres en vivo</h2><p id="dashboardStoreEventsMeta">Últimos 20 avisos en las tiendas filtradas.</p></div>
+                <div><h2>Preaperturas, aperturas y cierres en vivo</h2><p id="dashboardStoreEventsMeta">Los indicadores cuentan el último movimiento del día; un cierre no se cuenta como tienda abierta.</p></div>
                 <div class="panel-heading-actions"><span class="status-tag success">EN VIVO</span><button class="button button-soft" id="dashboardStoreEventsRefresh" type="button">Actualizar</button></div>
               </div>
               <div class="table-scroll">
@@ -677,16 +677,18 @@
 
           <section class="page" id="page-aperturas-cierres">
             <div class="page-heading">
-              <div><p class="eyebrow">OPERACIÓN DE TIENDAS · AVISOS EN TIEMPO REAL</p><h1>Aperturas y cierres</h1><p class="subtitle">Al registrar el evento, se guarda quién lo reportó y se avisa a los administradores y coordinadores de la región.</p></div>
+              <div><p class="eyebrow">OPERACIÓN DE TIENDAS · AVISOS EN TIEMPO REAL</p><h1>Preapertura, apertura y cierre</h1><p class="subtitle">Registra la preapertura justo antes de abrir, la apertura o el cierre. Se guarda quién lo reportó y se avisa a administradores y coordinadores regionales.</p></div>
             </div>
             <div class="formats-grid">
               <article class="panel">
-                <div class="panel-heading"><div><h2>Registrar movimiento</h2><p>Selecciona si la tienda abre o cierra.</p></div></div>
+                <div class="panel-heading"><div><h2>Registrar movimiento</h2><p>Registra la preapertura antes de abrir, y luego la apertura o el cierre.</p></div></div>
                 <form id="storeOperationEventForm">
                   <label class="field-label">TIENDA<select id="storeOperationStore" required></select></label>
                   <label class="field-label">REGISTRADO POR<input id="storeOperationActor" type="text" readonly /></label>
                   <label class="field-label">EVENTO
                     <select id="storeOperationType" required>
+                      <option value="" selected disabled>Selecciona el evento...</option>
+                      <option value="pre_opening">Preapertura (antes de abrir)</option>
                       <option value="opening">Apertura de tienda</option>
                       <option value="closing">Cierre de tienda</option>
                     </select>
@@ -698,13 +700,13 @@
               </article>
             </div>
             <article class="panel history-panel" id="storeOperationEventHistoryPanel" style="display:none">
-              <div class="panel-heading"><div><h2>Historial de aperturas y cierres</h2><p id="storeOperationHistoryMeta">Filtra eventos por fecha, región y tienda.</p></div></div>
+              <div class="panel-heading"><div><h2>Historial de movimientos de tienda</h2><p id="storeOperationHistoryMeta">Filtra eventos por fecha, región y tienda.</p></div></div>
               <div class="filter-strip history-filters">
                 <label><span>DESDE</span><input id="storeOperationDateFrom" type="date" /></label>
                 <label><span>HASTA</span><input id="storeOperationDateTo" type="date" /></label>
                 <label><span>REGIÓN</span><select id="storeOperationRegion"></select></label>
                 <label><span>TIENDA</span><select id="storeOperationStoreFilter"></select></label>
-                <label><span>EVENTO</span><select id="storeOperationTypeFilter"><option value="">Todos</option><option value="opening">Apertura</option><option value="closing">Cierre</option></select></label>
+                <label><span>EVENTO</span><select id="storeOperationTypeFilter"><option value="">Todos</option><option value="pre_opening">Preapertura</option><option value="opening">Apertura</option><option value="closing">Cierre</option></select></label>
                 <button class="button button-primary" id="storeOperationApply" type="button">Aplicar filtros</button>
                 <button class="button button-soft" id="storeOperationExport" type="button" disabled>Exportar CSV</button>
               </div>
@@ -767,7 +769,7 @@
             <article class="panel history-clear-panel" id="clearOperationalDataPanel" style="display:none">
               <div>
                 <h2>Limpiar registros operativos</h2>
-                <p>Retira formularios, gasoil, alertas, arqueos, valijas, rondas y avisos de apertura/cierre de los módulos activos, y guarda una copia restaurable. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
+                <p>Retira formularios, gasoil, alertas, arqueos, valijas, rondas y avisos de preapertura/apertura/cierre de los módulos activos, y guarda una copia restaurable. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
               </div>
               <button class="button button-danger" id="clearOperationalDataBtn" type="button">Archivar y limpiar registros</button>
             </article>
@@ -793,6 +795,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=44"></script>
+    <script charset="utf-8" src="./app.js?v=46"></script>
   </body>
 </html>
