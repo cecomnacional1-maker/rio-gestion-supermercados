@@ -1497,7 +1497,6 @@ async function refreshDashboardCashOperations(stores) {
     const message = error?.message || String(error);
     setMetric("dashCashArqPending", "—");
     setMetric("dashCashValijaTransit", "—");
-    setMetric("dashCashDifferences", "—");
     if (summaryMeta) summaryMeta.textContent = `No se pudo cargar el resumen: ${message}`;
     if (tableBody) {
       const row = document.createElement("tr");
@@ -1513,7 +1512,6 @@ async function refreshDashboardCashOperations(stores) {
   if (!storeIds.length) {
     setMetric("dashCashArqPending", "0");
     setMetric("dashCashValijaTransit", "0");
-    setMetric("dashCashDifferences", "0");
     if (summaryMeta) summaryMeta.textContent = "No hay tiendas disponibles con los filtros seleccionados.";
     if (tableBody) {
       const row = document.createElement("tr");
@@ -1545,7 +1543,6 @@ async function refreshDashboardCashOperations(stores) {
     const total = (key) => Array.from(storeCounts.values()).reduce((sum, counts) => sum + counts[key], 0);
     setMetric("dashCashArqPending", formatNum(total("arqPending")));
     setMetric("dashCashValijaTransit", formatNum(total("valijaTransit")));
-    setMetric("dashCashDifferences", formatNum(total("arqDifferences") + total("valijaDifferences")));
     if (summaryMeta) summaryMeta.textContent = "Pendientes actuales y diferencias registradas, sin límite de fecha; se aplican los filtros de región y tienda.";
 
     if (tableBody) {
