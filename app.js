@@ -481,9 +481,9 @@ function applyRolePermissions() {
   const operationHistoryPanel = $("storeOperationEventHistoryPanel");
   if (operationHistoryPanel) {
     operationHistoryPanel.style.display =
-      ["admin", "coordinator"].includes(role) ? "" : "none";
+      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
-  const canViewStoreOperationCounts = ["admin", "coordinator"].includes(role);
+  const canViewStoreOperationCounts = ["admin", "cecom", "coordinator"].includes(role);
   ["dashStoreOpened", "dashStorePreopening", "dashStoreClosed"].forEach((id) => {
     const metricCard = $(id)?.closest(".metric-card");
     if (metricCard) metricCard.style.display = canViewStoreOperationCounts ? "" : "none";
@@ -491,7 +491,7 @@ function applyRolePermissions() {
   const dashboardOperationPanel = $("dashboardStoreEventsPanel");
   if (dashboardOperationPanel) {
     dashboardOperationPanel.style.display =
-      ["admin", "coordinator"].includes(role) ? "" : "none";
+      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
 
   const schedAdmin = $("scheduleAdminCard");
@@ -1151,7 +1151,7 @@ function renderStoreOperationEventRows(rows) {
 }
 
 async function loadStoreOperationEvents() {
-  if (!["admin", "coordinator"].includes(state.profile?.role)) return;
+  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
   const status = $("storeOperationHistoryStatus");
   const meta = $("storeOperationHistoryMeta");
   const applyButton = $("storeOperationApply");
@@ -1346,7 +1346,7 @@ async function saveStoreOperationEvent(event) {
     form.reset();
     setCurrentUserStoreDefault("storeOperationStore");
     if ($("storeOperationActor")) $("storeOperationActor").value = getActorName();
-    if (["admin", "coordinator"].includes(state.profile?.role)) {
+    if (["admin", "cecom", "coordinator"].includes(state.profile?.role)) {
       await loadStoreOperationEvents();
     }
   } catch (error) {
@@ -2578,7 +2578,7 @@ async function refreshDashboardStoreOperationEvents(stores) {
   const preopeningMeta = $("dashStorePreopeningMeta");
   const closedMeta = $("dashStoreClosedMeta");
   if (!panel || !tableBody || !meta) return;
-  if (!["admin", "coordinator"].includes(state.profile?.role)) return;
+  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
   const selectedDate = $("dashboardDate")?.value || todayISO();
   const selectedDateLabel = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("es-VE");
   if (!stores.length) {
