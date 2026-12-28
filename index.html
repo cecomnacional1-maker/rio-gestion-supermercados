@@ -135,6 +135,7 @@
               <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">♧</span><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="dashTotal" class="metric-value">—</strong><small id="dashScope">En tiendas seleccionadas</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">↗</span><span class="metric-label">TIENDAS APERTURADAS</span></div><strong id="dashStoreOpened" class="metric-value">—</strong><small id="dashStoreOpenedMeta">Según el último evento del día</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">TIENDAS EN PREAPERTURA</span></div><strong id="dashStorePreopening" class="metric-value">—</strong><small id="dashStorePreopeningMeta">Antes de abrir · según el último evento del día</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">TIENDAS CERRADAS</span></div><strong id="dashStoreClosed" class="metric-value">—</strong><small id="dashStoreClosedMeta">Según el último evento del día</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">⇄</span><span class="metric-label">ARQUEOS EN VISUAL</span></div><strong id="dashArqOpen" class="metric-value">—</strong><small id="dashArqStatus">Pendientes por conciliar</small></article>
               <article class="metric-card recovery-card"><div class="metric-top"><span class="metric-icon mint">$</span><span class="metric-label">MONTO RECUPERADO</span></div><strong id="dashRecovered" class="metric-value">—</strong><small id="dashRecoveryPeriod">Control final en el período</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">CASOS DE HURTO</span></div><strong id="dashTheftCases" class="metric-value">—</strong><small id="dashTheftPeriod">Casos detectados en el período</small></article>
@@ -158,7 +159,7 @@
             </article>
             <article class="panel history-panel" id="dashboardStoreEventsPanel" style="display:none">
               <div class="panel-heading">
-                <div><h2>Preaperturas, aperturas y cierres en vivo</h2><p id="dashboardStoreEventsMeta">Los indicadores cuentan el último movimiento del día; un cierre no se cuenta como tienda abierta.</p></div>
+                <div><h2>Preaperturas, aperturas y cierres en vivo</h2><p id="dashboardStoreEventsMeta">Los indicadores muestran el último movimiento de cada tienda en la fecha seleccionada.</p></div>
                 <div class="panel-heading-actions"><span class="status-tag success">EN VIVO</span><button class="button button-soft" id="dashboardStoreEventsRefresh" type="button">Actualizar</button></div>
               </div>
               <div class="table-scroll">
@@ -795,6 +796,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=46"></script>
+    <script charset="utf-8" src="./app.js?v=47"></script>
   </body>
 </html>

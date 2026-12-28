@@ -478,7 +478,7 @@ function applyRolePermissions() {
       ["admin", "coordinator"].includes(role) ? "" : "none";
   }
   const canViewStoreOperationCounts = ["admin", "coordinator"].includes(role);
-  ["dashStoreOpened", "dashStorePreopening"].forEach((id) => {
+  ["dashStoreOpened", "dashStorePreopening", "dashStoreClosed"].forEach((id) => {
     const metricCard = $(id)?.closest(".metric-card");
     if (metricCard) metricCard.style.display = canViewStoreOperationCounts ? "" : "none";
   });
@@ -2481,8 +2481,10 @@ async function refreshDashboardStoreOperationEvents(stores) {
   const meta = $("dashboardStoreEventsMeta");
   const openedMetric = $("dashStoreOpened");
   const preopeningMetric = $("dashStorePreopening");
+  const closedMetric = $("dashStoreClosed");
   const openedMeta = $("dashStoreOpenedMeta");
   const preopeningMeta = $("dashStorePreopeningMeta");
+  const closedMeta = $("dashStoreClosedMeta");
   if (!panel || !tableBody || !meta) return;
   if (!["admin", "coordinator"].includes(state.profile?.role)) return;
   const selectedDate = $("dashboardDate")?.value || todayISO();
@@ -2492,8 +2494,10 @@ async function refreshDashboardStoreOperationEvents(stores) {
     setEmptyTableRow(tableBody, "No hay tiendas en este filtro.", 6);
     if (openedMetric) openedMetric.textContent = "0";
     if (preopeningMetric) preopeningMetric.textContent = "0";
+    if (closedMetric) closedMetric.textContent = "0";
     if (openedMeta) openedMeta.textContent = `0 tiendas · ${selectedDateLabel}`;
     if (preopeningMeta) preopeningMeta.textContent = `0 tiendas · ${selectedDateLabel}`;
+    if (closedMeta) closedMeta.textContent = `0 tiendas · ${selectedDateLabel}`;
     return;
   }
 
@@ -2542,10 +2546,14 @@ async function refreshDashboardStoreOperationEvents(stores) {
       .filter((event) => event.event_type === "opening").length;
     const preopeningCount = Array.from(latestEventByStore.values())
       .filter((event) => event.event_type === "pre_opening").length;
+    const closedCount = Array.from(latestEventByStore.values())
+      .filter((event) => event.event_type === "closing").length;
     if (openedMetric) openedMetric.textContent = formatNum(openedCount);
     if (preopeningMetric) preopeningMetric.textContent = formatNum(preopeningCount);
+    if (closedMetric) closedMetric.textContent = formatNum(closedCount);
     if (openedMeta) openedMeta.textContent = `de ${stores.length} tiendas · ${selectedDateLabel}`;
     if (preopeningMeta) preopeningMeta.textContent = `de ${stores.length} tiendas · ${selectedDateLabel}`;
+    if (closedMeta) closedMeta.textContent = `de ${stores.length} tiendas · ${selectedDateLabel}`;
 
     const events = recentResult.data || [];
     tableBody.replaceChildren();
@@ -2580,8 +2588,10 @@ async function refreshDashboardStoreOperationEvents(stores) {
     meta.textContent = `No se pudo cargar el resumen en vivo: ${error.message || error}`;
     if (openedMetric) openedMetric.textContent = "—";
     if (preopeningMetric) preopeningMetric.textContent = "—";
+    if (closedMetric) closedMetric.textContent = "—";
     if (openedMeta) openedMeta.textContent = "Error consultando aperturas";
     if (preopeningMeta) preopeningMeta.textContent = "Error consultando preaperturas";
+    if (closedMeta) closedMeta.textContent = "Error consultando cierres";
     setEmptyTableRow(tableBody, `Error: ${error.message || error}`, 6);
   }
 }
