@@ -477,6 +477,11 @@ function applyRolePermissions() {
     operationHistoryPanel.style.display =
       ["admin", "coordinator"].includes(role) ? "" : "none";
   }
+  const dashboardOperationPanel = $("dashboardStoreEventsPanel");
+  if (dashboardOperationPanel) {
+    dashboardOperationPanel.style.display =
+      ["admin", "coordinator"].includes(role) ? "" : "none";
+  }
 
   const schedAdmin = $("scheduleAdminCard");
   if (schedAdmin) {
@@ -2444,9 +2449,78 @@ function subscribeStoreOperationEvents() {
         if ($("page-aperturas-cierres")?.classList.contains("active")) {
           loadStoreOperationEvents();
         }
+        if ($("page-dashboard")?.classList.contains("active")) {
+          refreshDashboardStoreOperationEvents(getDashboardFilteredStores());
+        }
       }
     )
     .subscribe();
+}
+
+function getDashboardFilteredStores() {
+  const regionId = $("dashboardRegion")?.value || "";
+  const selectedStoreId = $("dashboardStore")?.value || "";
+  return getStoresForRegion(regionId).filter(
+    (store) => !selectedStoreId || String(store.id) === selectedStoreId
+  );
+}
+
+async function refreshDashboardStoreOperationEvents(stores) {
+  const panel = $("dashboardStoreEventsPanel");
+  const tableBody = $("dashboardStoreEventsTable");
+  const meta = $("dashboardStoreEventsMeta");
+  if (!panel || !tableBody || !meta) return;
+  if (!["admin", "coordinator"].includes(state.profile?.role)) return;
+  if (!stores.length) {
+    meta.textContent = "No hay tiendas en los filtros seleccionados.";
+    setEmptyTableRow(tableBody, "No hay tiendas en este filtro.", 6);
+    return;
+  }
+
+  meta.textContent = "Consultando los 20 avisos más recientes...";
+  try {
+    const { data, error } = await sb
+      .from("store_operation_events")
+      .select("store_id,store_name,event_type,observation,created_by_name,created_at")
+      .in("store_id", stores.map((store) => store.id))
+      .eq("is_restoration", false)
+      .order("created_at", { ascending: false })
+      .limit(20);
+    if (error) throw error;
+
+    const events = data || [];
+    tableBody.replaceChildren();
+    if (!events.length) {
+      meta.textContent = "Aún no hay aperturas o cierres registrados en las tiendas filtradas.";
+      setEmptyTableRow(tableBody, "No hay avisos recientes.", 6);
+      return;
+    }
+
+    const regionById = new Map(state.regions.map((region) => [String(region.id), region.name]));
+    const storeById = new Map(stores.map((store) => [String(store.id), store]));
+    events.forEach((record) => {
+      const store = storeById.get(String(record.store_id));
+      const row = document.createElement("tr");
+      [
+        formatCashDate(record.created_at),
+        record.store_name || store?.name || `Tienda ${record.store_id}`,
+        store ? regionById.get(String(store.region_id)) || "—" : "—",
+        record.event_type === "opening" ? "Apertura" : "Cierre",
+        record.created_by_name || "Usuario",
+        record.observation || "—",
+      ].forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      });
+      tableBody.append(row);
+    });
+    meta.textContent = `Últimos ${events.length} avisos · se actualiza en vivo con los filtros de región y tienda.`;
+  } catch (error) {
+    console.error("Error cargando aperturas y cierres del Resumen:", error);
+    meta.textContent = `No se pudo cargar el resumen en vivo: ${error.message || error}`;
+    setEmptyTableRow(tableBody, `Error: ${error.message || error}`, 6);
+  }
 }
 
 window.refreshDashboardIndicators = async () => {
@@ -2466,7 +2540,10 @@ window.refreshDashboardIndicators = async () => {
   );
   const dashboardStoreIds = new Set(dashboardStores.map((store) => Number(store.id)));
 
-  await refreshDashboardCashOperations(dashboardStores);
+  await Promise.all([
+    refreshDashboardCashOperations(dashboardStores),
+    refreshDashboardStoreOperationEvents(dashboardStores),
+  ]);
 
   const { data: tpls } = await sb
     .from("form_templates")
@@ -3394,6 +3471,9 @@ function bindEvents() {
     window.refreshDashboardIndicators();
   });
   $("dashboardStore")?.addEventListener("change", () => window.refreshDashboardIndicators());
+  $("dashboardStoreEventsRefresh")?.addEventListener("click", () => {
+    refreshDashboardStoreOperationEvents(getDashboardFilteredStores());
+  });
   $("dashboardPeriod")?.addEventListener("change", () => window.refreshDashboardIndicators());
   $("dashboardDate")?.addEventListener("change", () => window.refreshDashboardIndicators());
   $("applyFilters")?.addEventListener("click", () => window.refreshAfluencia());

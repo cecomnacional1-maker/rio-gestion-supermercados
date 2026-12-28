@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=34" />
+    <link rel="stylesheet" href="./styles.css?v=36" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -132,6 +132,7 @@
               <button class="button button-primary" id="dashboardApply">Aplicar filtros</button>
             </div>
             <div class="metric-grid">
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon coral">!</span><span class="metric-label">REGISTROS CON DIFERENCIA</span></div><strong id="dashCashDifferences" class="metric-value">—</strong><small>Arqueos y valijas · tiendas filtradas</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">♧</span><span class="metric-label">CLIENTES CONTADOS</span></div><strong id="dashTotal" class="metric-value">—</strong><small id="dashScope">En tiendas seleccionadas</small></article>
               <article class="metric-card"><div class="metric-top"><span class="metric-label">REPORTES COMPLETOS</span></div><strong id="dashCoverage" class="metric-value">—</strong><small id="dashPending">Tiendas con conteo reportado</small></article>
               <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-icon mint">⇄</span><span class="metric-label">ARQUEOS EN VISUAL</span></div><strong id="dashArqOpen" class="metric-value">—</strong><small id="dashArqStatus">Pendientes por conciliar</small></article>
@@ -148,12 +149,23 @@
               <div class="metric-grid cash-ops-metrics">
                 <article class="metric-card"><div class="metric-top"><span class="metric-label">ARQUEOS PENDIENTES DE VISUAL</span></div><strong id="dashCashArqPending" class="metric-value">—</strong><small>En las tiendas filtradas</small></article>
                 <article class="metric-card"><div class="metric-top"><span class="metric-label">VALIJAS EN TRÁNSITO</span></div><strong id="dashCashValijaTransit" class="metric-value">—</strong><small>Pendientes de entrega</small></article>
-                <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">REGISTROS CON DIFERENCIA</span></div><strong id="dashCashDifferences" class="metric-value">—</strong><small>Arqueos y valijas</small></article>
               </div>
               <div class="table-scroll">
                 <table>
                   <thead><tr><th>Tienda</th><th>Región</th><th>Arqueos pendientes</th><th>Valijas en tránsito</th><th>Diferencias arqueos</th><th>Diferencias valijas</th><th>Estado</th></tr></thead>
                   <tbody id="cashOpsDashboardTable"><tr><td colspan="7">Cargando movimientos...</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+            <article class="panel history-panel" id="dashboardStoreEventsPanel" style="display:none">
+              <div class="panel-heading">
+                <div><h2>Aperturas y cierres en vivo</h2><p id="dashboardStoreEventsMeta">Últimos 20 avisos en las tiendas filtradas.</p></div>
+                <div class="panel-heading-actions"><span class="status-tag success">EN VIVO</span><button class="button button-soft" id="dashboardStoreEventsRefresh" type="button">Actualizar</button></div>
+              </div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Fecha y hora</th><th>Tienda</th><th>Región</th><th>Evento</th><th>Registrado por</th><th>Observación</th></tr></thead>
+                  <tbody id="dashboardStoreEventsTable"><tr><td colspan="6">Cargando avisos...</td></tr></tbody>
                 </table>
               </div>
             </article>
@@ -782,6 +794,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=41"></script>
+    <script charset="utf-8" src="./app.js?v=43"></script>
   </body>
 </html>
