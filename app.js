@@ -28,6 +28,8 @@ const state = {
   alarmInterval: null,
   alarmChannel: null,
   operationEventChannel: null,
+  operationNotificationChannel: null,
+  operationNotifications: [],
   afluenciaGroup: "day",
   afluenciaCsvRows: [],
   historyRows: [],
@@ -490,6 +492,11 @@ function applyRolePermissions() {
   const dashboardOperationPanel = $("dashboardStoreEventsPanel");
   if (dashboardOperationPanel) {
     dashboardOperationPanel.style.display =
+      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
+  }
+  const operationNotificationsPanel = $("storeOperationNotificationsPanel");
+  if (operationNotificationsPanel) {
+    operationNotificationsPanel.style.display =
       ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
 
@@ -1233,6 +1240,105 @@ async function loadStoreOperationEvents() {
   }
 }
 
+async function loadStoreOperationNotifications(append = false) {
+  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
+  const status = $("storeOperationNotificationsStatus");
+  const meta = $("storeOperationNotificationsMeta");
+  const tbody = $("storeOperationNotificationsTable");
+  const markAllButton = $("storeOperationNotificationsMarkAll");
+  if (!status || !tbody) return;
+
+  const pageSize = 50;
+  const offset = append ? state.operationNotifications.length : 0;
+  if (!append) {
+    state.operationNotifications = [];
+    tbody.replaceChildren();
+    setEmptyTableRow(tbody, "Consultando avisos...", 5);
+  }
+  status.textContent = "Consultando avisos pendientes...";
+  try {
+    const [countResult, rowsResult] = await Promise.all([
+      sb
+        .from("store_operation_notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("recipient_profile_id", state.profile.id)
+        .is("read_at", null),
+      sb
+        .from("store_operation_notifications")
+        .select("id,created_at,event:store_operation_events(store_id,store_name,event_type,created_by_name,observation)")
+        .eq("recipient_profile_id", state.profile.id)
+        .is("read_at", null)
+        .order("created_at", { ascending: false })
+        .range(offset, offset + pageSize - 1),
+    ]);
+    if (countResult.error) throw countResult.error;
+    if (rowsResult.error) throw rowsResult.error;
+
+    const rows = rowsResult.data || [];
+    state.operationNotifications = append
+      ? [...state.operationNotifications, ...rows]
+      : rows;
+    const unreadCount = countResult.count || 0;
+    rows.forEach((notification) => {
+      const record = notification.event;
+      const store = record
+        ? state.visibleStores.find((item) => String(item.id) === String(record.store_id))
+        : null;
+      const row = document.createElement("tr");
+      const values = [
+        formatCashDate(notification.created_at),
+        record?.store_name || store?.name || `Tienda ${record?.store_id || ""}`,
+        record ? storeOperationEventLabel(record.event_type) : "Movimiento no disponible",
+        record?.created_by_name || "Usuario",
+      ];
+      values.forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      });
+      const actionCell = document.createElement("td");
+      const readButton = document.createElement("button");
+      readButton.className = "button button-soft";
+      readButton.type = "button";
+      readButton.dataset.readStoreOperationNotification = String(notification.id);
+      readButton.textContent = "Marcar leído";
+      actionCell.append(readButton);
+      row.append(actionCell);
+      tbody.append(row);
+    });
+
+    if (!state.operationNotifications.length) {
+      setEmptyTableRow(tbody, "No tienes avisos pendientes.", 5);
+    }
+    if (meta) {
+      const shown = state.operationNotifications.length;
+      meta.textContent = `${unreadCount.toLocaleString("es-VE")} pendiente(s); mostrando ${shown.toLocaleString("es-VE")}.`;
+    }
+    status.textContent = unreadCount
+      ? `Tienes ${unreadCount.toLocaleString("es-VE")} aviso(s) sin leer.`
+      : "Todos los avisos están leídos.";
+    if (markAllButton) markAllButton.disabled = unreadCount === 0;
+
+    let loadMoreButton = $("storeOperationNotificationsLoadMore");
+    if (!loadMoreButton) {
+      loadMoreButton = document.createElement("button");
+      loadMoreButton.id = "storeOperationNotificationsLoadMore";
+      loadMoreButton.className = "button button-soft";
+      loadMoreButton.type = "button";
+      loadMoreButton.textContent = "Cargar más avisos";
+      $("storeOperationNotificationsPanel")?.append(loadMoreButton);
+      loadMoreButton.addEventListener("click", () => loadStoreOperationNotifications(true));
+    }
+    loadMoreButton.hidden = state.operationNotifications.length >= unreadCount;
+  } catch (error) {
+    console.error("Error cargando avisos pendientes:", error);
+    status.textContent = `No se pudieron cargar los avisos: ${error.message || error}. Verifica que la migración de notificaciones esté aplicada.`;
+    if (meta) meta.textContent = "Consulta fallida";
+    if (markAllButton) markAllButton.disabled = true;
+    setEmptyTableRow(tbody, `Error: ${error.message || error}`, 5);
+  }
+}
+
 window.refreshRondasModule = loadRondasModule;
 window.refreshStoreOperationEvents = loadStoreOperationEvents;
 
@@ -1407,13 +1513,23 @@ async function loadOperationalArchives() {
       });
 
       const actionCell = document.createElement("td");
+      const actions = document.createElement("div");
+      actions.className = "archive-actions";
+      const verifyButton = document.createElement("button");
+      verifyButton.className = "button button-soft";
+      verifyButton.type = "button";
+      verifyButton.dataset.verifyOperationalArchive = String(archive.batch_id);
+      verifyButton.textContent = "Verificar";
+      verifyButton.disabled = Boolean(archive.restored);
+      actions.append(verifyButton);
       const restoreButton = document.createElement("button");
       restoreButton.className = "button button-soft";
       restoreButton.type = "button";
       restoreButton.dataset.restoreOperationalArchive = String(archive.batch_id);
       restoreButton.textContent = archive.restored ? "Ya restaurado" : "Restaurar";
       restoreButton.disabled = Boolean(archive.restored);
-      actionCell.append(restoreButton);
+      actions.append(restoreButton);
+      actionCell.append(actions);
       tr.append(actionCell);
       tbody.append(tr);
     });
@@ -2547,6 +2663,7 @@ function subscribeStoreOperationEvents() {
         const message = `${record.created_by_name || "Un usuario"} registró la ${eventLabel} de ${storeName}.` +
           (record.observation ? ` ${record.observation}` : "");
         startAlarmUI(`Aviso de ${eventLabel} · ${storeName}`, message);
+        loadStoreOperationNotifications();
         if ($("page-aperturas-cierres")?.classList.contains("active")) {
           loadStoreOperationEvents();
         }
@@ -2554,6 +2671,24 @@ function subscribeStoreOperationEvents() {
           refreshDashboardStoreOperationEvents(getDashboardFilteredStores());
         }
       }
+    )
+    .subscribe();
+}
+
+function subscribeStoreOperationNotifications() {
+  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
+  if (state.operationNotificationChannel) sb.removeChannel(state.operationNotificationChannel);
+  state.operationNotificationChannel = sb
+    .channel(`rio-store-operation-notifications-${state.profile.id}`)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "store_operation_notifications",
+        filter: `recipient_profile_id=eq.${state.profile.id}`,
+      },
+      () => loadStoreOperationNotifications()
     )
     .subscribe();
 }
@@ -3117,9 +3252,11 @@ async function bootstrapSession(session) {
       loadControlFinalModule(),
       window.refreshDashboardIndicators(),
       window.refreshAfluencia(),
+      loadStoreOperationNotifications(),
     ]);
     subscribeAlarms();
     subscribeStoreOperationEvents();
+    subscribeStoreOperationNotifications();
 
     if (typeof window.initDynamicFormatsModule === "function") {
       await window.initDynamicFormatsModule();
@@ -3384,6 +3521,7 @@ function bindEvents() {
     stopAlarmUI();
     if (state.alarmChannel) sb.removeChannel(state.alarmChannel);
     if (state.operationEventChannel) sb.removeChannel(state.operationEventChannel);
+    if (state.operationNotificationChannel) sb.removeChannel(state.operationNotificationChannel);
     if (state.presenceHeartbeatTimer) {
       clearInterval(state.presenceHeartbeatTimer);
       state.presenceHeartbeatTimer = null;
@@ -3675,6 +3813,45 @@ function bindEvents() {
     populateScopedStoreFilters("storeOperationRegion", "storeOperationStoreFilter");
   });
   $("storeOperationApply")?.addEventListener("click", loadStoreOperationEvents);
+  $("storeOperationNotificationsMarkAll")?.addEventListener("click", async () => {
+    const button = $("storeOperationNotificationsMarkAll");
+    if (!button || !state.profile?.id) return;
+    button.disabled = true;
+    try {
+      const { error } = await sb
+        .from("store_operation_notifications")
+        .update({ read_at: new Date().toISOString() })
+        .eq("recipient_profile_id", state.profile.id)
+        .is("read_at", null);
+      if (error) throw error;
+      await loadStoreOperationNotifications();
+    } catch (error) {
+      showToast(`No se pudieron marcar los avisos como leídos: ${error.message || error}`);
+      button.disabled = false;
+    }
+  });
+  $("storeOperationNotificationsTable")?.addEventListener("click", async (event) => {
+    const target = event.target instanceof Element
+      ? event.target.closest("[data-read-store-operation-notification]")
+      : null;
+    if (!(target instanceof HTMLButtonElement) || !state.profile?.id) return;
+    const notificationId = target.dataset.readStoreOperationNotification;
+    if (!notificationId) return;
+    target.disabled = true;
+    try {
+      const { error } = await sb
+        .from("store_operation_notifications")
+        .update({ read_at: new Date().toISOString() })
+        .eq("id", notificationId)
+        .eq("recipient_profile_id", state.profile.id)
+        .is("read_at", null);
+      if (error) throw error;
+      await loadStoreOperationNotifications();
+    } catch (error) {
+      showToast(`No se pudo marcar el aviso como leído: ${error.message || error}`);
+      target.disabled = false;
+    }
+  });
   $("historyApplyBtn")?.addEventListener("click", loadHistoryModule);
   $("historyRefreshBtn")?.addEventListener("click", loadHistoryModule);
   $("historyExportBtn")?.addEventListener("click", () => {
@@ -3781,6 +3958,7 @@ function bindEvents() {
         window.refreshAfluencia(),
         loadRondasModule(),
         loadStoreOperationEvents(),
+        loadStoreOperationNotifications(),
       ]);
       if (typeof window.initDynamicFormatsModule === "function") {
         await window.initDynamicFormatsModule();
@@ -3794,6 +3972,40 @@ function bindEvents() {
     }
   });
   $("refreshOperationalArchivesBtn")?.addEventListener("click", loadOperationalArchives);
+  $("operationalArchivesTable")?.addEventListener("click", async (event) => {
+    const target = event.target instanceof Element
+      ? event.target.closest("[data-verify-operational-archive]")
+      : null;
+    if (!(target instanceof HTMLButtonElement) || state.profile?.role !== "admin") return;
+
+    const batchId = target.dataset.verifyOperationalArchive;
+    if (!batchId) return;
+    target.disabled = true;
+    const previousText = target.textContent;
+    target.textContent = "Verificando...";
+    try {
+      const result = await callManageUsers({
+        action: "verify_operational_archive",
+        batch_id: batchId,
+      });
+      const verification = result.verification;
+      if (!verification?.ok) {
+        throw new Error(verification?.error || "La prueba de restauración no pasó.");
+      }
+      const testedCount = Object.values(verification.tested || {}).reduce(
+        (total, count) => total + Number(count || 0),
+        0
+      );
+      target.textContent = "Verificada";
+      showToast(
+        `Copia compatible con la restauración: ${testedCount.toLocaleString("es-VE")} registros probados. No se modificaron datos.`
+      );
+    } catch (error) {
+      target.textContent = previousText;
+      target.disabled = false;
+      showToast(`No se pudo verificar la copia: ${error.message || error}`);
+    }
+  });
   $("operationalArchivesTable")?.addEventListener("click", async (event) => {
     const target = event.target instanceof Element
       ? event.target.closest("[data-restore-operational-archive]")
@@ -3833,6 +4045,7 @@ function bindEvents() {
         window.refreshAfluencia(),
         loadRondasModule(),
         loadStoreOperationEvents(),
+        loadStoreOperationNotifications(),
       ]);
       if (typeof window.initDynamicFormatsModule === "function") {
         await window.initDynamicFormatsModule();

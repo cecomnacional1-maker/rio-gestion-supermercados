@@ -169,6 +169,19 @@
                 </table>
               </div>
             </article>
+            <article class="panel history-panel" id="storeOperationNotificationsPanel" style="display:none">
+              <div class="panel-heading">
+                <div><h2>Avisos de tienda sin leer</h2><p id="storeOperationNotificationsMeta">Los avisos permanecen aquí hasta que los marques como leídos.</p></div>
+                <button class="button button-soft" id="storeOperationNotificationsMarkAll" type="button" disabled>Marcar todos como leídos</button>
+              </div>
+              <p class="history-notice" id="storeOperationNotificationsStatus" role="status" aria-live="polite">Consultando avisos pendientes...</p>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Fecha y hora</th><th>Tienda</th><th>Evento</th><th>Registrado por</th><th>Acción</th></tr></thead>
+                  <tbody id="storeOperationNotificationsTable"><tr><td colspan="5">Consultando avisos...</td></tr></tbody>
+                </table>
+              </div>
+            </article>
             <div class="content-grid">
               <article class="panel chart-panel">
                 <div class="panel-heading"><div><h2>Afluencia diaria</h2><p id="dashChartCaption">Total de clientes en todas las tiendas</p></div><button class="text-button" data-go="afluencia">Ver detalle <span>→</span></button></div>
@@ -678,7 +691,7 @@
 
           <section class="page" id="page-aperturas-cierres">
             <div class="page-heading">
-              <div><p class="eyebrow">OPERACIÓN DE TIENDAS · AVISOS EN TIEMPO REAL</p><h1>Preapertura, apertura y cierre</h1><p class="subtitle">Registra la preapertura justo antes de abrir, la apertura o el cierre. Se guarda quién lo reportó y se avisa a administradores y coordinadores regionales.</p></div>
+            <div><p class="eyebrow">OPERACIÓN DE TIENDAS · AVISOS EN TIEMPO REAL</p><h1>Preapertura, apertura y cierre</h1><p class="subtitle">Registra la preapertura justo antes de abrir, la apertura o el cierre. Se guarda quién lo reportó; admin y CECOM reciben avisos nacionales, y coordinadores los de su región.</p></div>
             </div>
             <div class="formats-grid">
               <article class="panel">
@@ -697,7 +710,7 @@
                   <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="storeOperationObservation" type="text" maxlength="500" placeholder="Nota breve del movimiento" /></label>
                   <button class="button button-primary full-width" type="submit">Registrar y avisar</button>
                 </form>
-                <p class="history-notice" id="storeOperationEventStatus" role="status">Los administradores y coordinadores regionales conectados recibirán el aviso al guardar el registro.</p>
+                <p class="history-notice" id="storeOperationEventStatus" role="status">Los avisos se guardan para administradores y CECOM Nacional; los coordinadores reciben avisos de su región.</p>
               </article>
             </div>
             <article class="panel history-panel" id="storeOperationEventHistoryPanel" style="display:none">
@@ -776,7 +789,7 @@
             </article>
             <article class="panel history-archive-panel" id="operationalArchivesPanel" style="display:none">
               <div class="panel-heading">
-                <div><h2>Copias archivadas</h2><p>Solo los administradores pueden consultar y restaurar estas copias.</p></div>
+                <div><h2>Copias archivadas</h2><p>Solo administradores. Verifica cada copia antes de restaurarla; la prueba se revierte y no modifica los registros activos.</p></div>
                 <button class="button button-soft" id="refreshOperationalArchivesBtn" type="button">Actualizar copias</button>
               </div>
               <p class="history-notice" id="operationalArchivesStatus">Cargando copias archivadas...</p>
@@ -796,6 +809,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=51"></script>
+    <script charset="utf-8" src="./app.js?v=52"></script>
   </body>
 </html>

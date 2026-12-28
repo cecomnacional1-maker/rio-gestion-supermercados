@@ -49,8 +49,9 @@ La función permite que el administrador edite el nombre, rol, región/tienda y 
 - Estado conectado/desconectado de cada usuario para administradores, con actualización periódica y lectura exclusiva para el rol admin.
 - Registro y conciliación de arqueos; control de retiro, entrega y diferencias de valijas con acceso RLS por tienda.
 - Registro de rondas perimetrales con fotos privadas, responsable automático, filtros por fecha/región/tienda/condición y exportación CSV.
-- Registro de preaperturas, aperturas y cierres con responsable automático y avisos en tiempo real para administradores y coordinadores de la región; el Resumen muestra cuántas tiendas están aperturadas o en preapertura según el último movimiento de la fecha seleccionada.
+- Registro de preaperturas, aperturas y cierres con responsable automático y avisos en tiempo real; el Resumen muestra el estado de cada tienda según el último movimiento de la fecha seleccionada.
 - El rol CECOM Nacional puede consultar el Resumen y el historial de aperturas, preaperturas y cierres de todas las tiendas, sin recibir permisos administrativos.
+- Avisos persistentes de movimientos de tiendas para administradores, CECOM Nacional y coordinadores de la región; cada destinatario puede marcar avisos como leídos.
 - Identidad de quien registra guardada como nombre histórico en formularios, gasoil, alertas, arqueos, valijas y turnos.
 - Filtros regionales para afluencia y resumen, con exportación CSV de los resultados filtrados.
 - Navegación adaptable con menú lateral plegable en escritorio y desplegable en móvil.
@@ -61,4 +62,12 @@ La función permite que el administrador edite el nombre, rol, región/tienda y 
 
 La exportación de historial incluye afluencia, hurtos, consumos, gasoil, arqueos y valijas, y respeta las tiendas visibles para la cuenta. Para habilitar persistencia de arqueos y valijas, ejecuta primero `supabase/operational-cash-modules.sql`; después ejecuta `supabase/rounds-opening-closing-and-actors.sql` para guardar nombres de responsables, crear el módulo de rondas/fotos y habilitar avisos de operación de tiendas. Ejecuta `supabase/store-preopening-status.sql` para permitir que los eventos incluyan preapertura y `supabase/user-presence.sql` para el estado conectado/desconectado de usuarios. Finalmente vuelve a ejecutar `supabase/clear-operational-data.sql` para incluir rondas y eventos en el archivado restaurable. Despliega también la Edge Function `manage-users`; los administradores pueden restaurar lotes desde Historial. Las fotos de rondas se guardan en el bucket privado `ronda-perimetral`; no las hagas públicas.
 
-Para habilitar en una instalación existente la lectura nacional de eventos de tienda por CECOM, ejecuta `supabase/cecom-store-operation-read.sql` en Supabase SQL Editor. Prueba en Supabase con cuentas de cada rol antes de publicar. No incluyas claves `service_role`, contraseñas ni datos personales reales en archivos estáticos o en el repositorio.
+Para actualizar una instalación existente:
+
+1. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=52`.
+2. Despliega la Edge Function `manage-users` actualizada.
+3. En Supabase SQL Editor, ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
+4. Ejecuta la versión corregida de `supabase/user-presence.sql` si todavía no aplicaste la migración de presencia.
+5. Si el archivado operativo ya está instalado, ejecuta `supabase/operational-archive-validation.sql` después de `supabase/clear-operational-data.sql`. En instalaciones nuevas, instala primero las migraciones base de rondas/eventos y archivado.
+
+Antes de dar por terminado el despliegue, inicia sesión por separado como admin, CECOM, coordinador, supervisor y operador: confirma que CECOM ve tiendas nacionales y avisos persistentes, coordinadores solo sus regiones, y que solo admin puede gestionar usuarios, limpiar/restaurar o verificar copias. Crea un archivo pequeño de prueba, verifica la copia, restáurala y confirma que los datos reaparecen; la verificación previa ejecuta una prueba transaccional que se revierte y no deja cambios activos. No incluyas claves `service_role`, contraseñas ni datos personales reales en archivos estáticos o en el repositorio.

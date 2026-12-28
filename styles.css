@@ -106,6 +106,7 @@ h2 { margin: 0; font: 700 13px "Segoe UI", Arial, sans-serif; }
 .history-clear-panel p { margin: 6px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .button-danger { flex: 0 0 auto; background: #b42318; color: #fff; }
 .history-archive-panel { margin-top: 16px; }
+.archive-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .filter-strip label, .field-label { display: grid; gap: 6px; color: #82939a; font-size: 9px; font-weight: 700; letter-spacing: .55px; }
 .button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 39px; padding: 0 16px; border: 0; border-radius: 8px; font-size: 11px; font-weight: 700; transition: transform .12s, box-shadow .12s; }
 .button:hover { transform: translateY(-1px); }
