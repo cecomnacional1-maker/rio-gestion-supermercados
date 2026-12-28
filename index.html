@@ -620,8 +620,8 @@
                 </form>
               </article>
               <article class="panel">
-                <h2>Usuarios en tu alcance</h2>
-                <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
+                <div class="panel-heading"><div><h2>Usuarios en tu alcance</h2><p id="userPresenceMeta">El administrador puede ver la conexión; se actualiza cada 30 segundos.</p></div></div>
+                <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado de cuenta</th><th id="userPresenceHeader">Conexión</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
               </article>
             </div>
           </section>
@@ -796,6 +796,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=47"></script>
+    <script charset="utf-8" src="./app.js?v=49"></script>
   </body>
 </html>

@@ -46,6 +46,7 @@ La función permite que el administrador edite el nombre, rol, región/tienda y 
 - Vista de afluencia por día, semana o mes, con exportación CSV.
 - Formulario semanal de gasoil y cálculo del porcentaje disponible.
 - Gestión de turnos y personal con persistencia en Supabase y filtros por región/tienda.
+- Estado conectado/desconectado de cada usuario para administradores, con actualización periódica y lectura exclusiva para el rol admin.
 - Registro y conciliación de arqueos; control de retiro, entrega y diferencias de valijas con acceso RLS por tienda.
 - Registro de rondas perimetrales con fotos privadas, responsable automático, filtros por fecha/región/tienda/condición y exportación CSV.
 - Registro de preaperturas, aperturas y cierres con responsable automático y avisos en tiempo real para administradores y coordinadores de la región; el Resumen muestra cuántas tiendas están aperturadas o en preapertura según el último movimiento de la fecha seleccionada.
@@ -57,6 +58,6 @@ La función permite que el administrador edite el nombre, rol, región/tienda y 
 
 ## Limitaciones importantes
 
-La exportación de historial incluye afluencia, hurtos, consumos, gasoil, arqueos y valijas, y respeta las tiendas visibles para la cuenta. Para habilitar persistencia de arqueos y valijas, ejecuta primero `supabase/operational-cash-modules.sql`; después ejecuta `supabase/rounds-opening-closing-and-actors.sql` para guardar nombres de responsables, crear el módulo de rondas/fotos y habilitar avisos de operación de tiendas. Ejecuta `supabase/store-preopening-status.sql` para permitir que los eventos incluyan preapertura. Finalmente vuelve a ejecutar `supabase/clear-operational-data.sql` para incluir rondas y eventos en el archivado restaurable. Despliega también la Edge Function `manage-users`; los administradores pueden restaurar lotes desde Historial. Las fotos de rondas se guardan en el bucket privado `ronda-perimetral`; no las hagas públicas.
+La exportación de historial incluye afluencia, hurtos, consumos, gasoil, arqueos y valijas, y respeta las tiendas visibles para la cuenta. Para habilitar persistencia de arqueos y valijas, ejecuta primero `supabase/operational-cash-modules.sql`; después ejecuta `supabase/rounds-opening-closing-and-actors.sql` para guardar nombres de responsables, crear el módulo de rondas/fotos y habilitar avisos de operación de tiendas. Ejecuta `supabase/store-preopening-status.sql` para permitir que los eventos incluyan preapertura y `supabase/user-presence.sql` para el estado conectado/desconectado de usuarios. Finalmente vuelve a ejecutar `supabase/clear-operational-data.sql` para incluir rondas y eventos en el archivado restaurable. Despliega también la Edge Function `manage-users`; los administradores pueden restaurar lotes desde Historial. Las fotos de rondas se guardan en el bucket privado `ronda-perimetral`; no las hagas públicas.
 
 Prueba en Supabase con cuentas de cada rol antes de publicar. No incluyas claves `service_role`, contraseñas ni datos personales reales en archivos estáticos o en el repositorio.

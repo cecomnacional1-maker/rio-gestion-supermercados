@@ -11,6 +11,10 @@ const state = {
   stores: [],
   visibleStores: [],
   profiles: [],
+  userPresence: new Map(),
+  presenceWriteError: "",
+  presenceHeartbeatTimer: null,
+  presenceVisibilityListenerBound: false,
   fuelLogs: [],
   arqueos: [],
   valijas: [],
@@ -74,6 +78,8 @@ function getActorName() {
     "Usuario"
   );
 }
+const presenceHeader = $("userPresenceHeader");
+if (presenceHeader) presenceHeader.style.display = role === "admin" ? "" : "none";
 
 async function getValidAccessToken() {
   const { data: sessData } = await sb.auth.getSession();
@@ -2202,6 +2208,47 @@ function getSelectedFuelStore() {
   return state.visibleStores.find((s) => Number(s.id) === storeId) || null;
 }
 
+async function updateCurrentUserPresence() {
+  const profileId = state.profile?.id;
+  if (!profileId) return;
+  const { error } = await sb.from("user_presence").upsert(
+    { profile_id: profileId, last_seen_at: new Date().toISOString() },
+    { onConflict: "profile_id" }
+  );
+  if (error) {
+    state.presenceWriteError =
+      `No se pudo registrar tu conexión: ${error.message}. Revisa user-presence.sql y las políticas RLS.`;
+    console.error("No se pudo actualizar la presencia del usuario:", error);
+    const presenceMeta = $("userPresenceMeta");
+    if (presenceMeta && state.profile?.role === "admin") {
+      presenceMeta.textContent = state.presenceWriteError;
+    }
+  } else {
+    state.presenceWriteError = "";
+  }
+}
+
+async function startUserPresenceHeartbeat() {
+  if (state.presenceHeartbeatTimer) clearInterval(state.presenceHeartbeatTimer);
+  if (!state.presenceVisibilityListenerBound) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") updateCurrentUserPresence();
+    });
+    state.presenceVisibilityListenerBound = true;
+  }
+
+  await updateCurrentUserPresence();
+  state.presenceHeartbeatTimer = setInterval(() => {
+    updateCurrentUserPresence();
+    if (
+      state.profile?.role === "admin" &&
+      $("page-usuarios")?.classList.contains("active")
+    ) {
+      loadUsers();
+    }
+  }, 30_000);
+}
+
 function updateFuelCapacityDisplay() {
   const store = getSelectedFuelStore();
   if (!store) {
@@ -2256,6 +2303,37 @@ async function loadUsers() {
   state.profiles = data || [];
   const tbody = $("usersTable");
   if (!tbody) return;
+  state.userPresence = new Map();
+  let presenceLoadError = false;
+  if (state.profile.role === "admin" && state.profiles.length) {
+    const { data: presenceRows, error: presenceError } = await sb
+      .from("user_presence")
+      .select("profile_id,last_seen_at")
+      .in("profile_id", state.profiles.map((user) => user.id));
+    if (presenceError) {
+      presenceLoadError = true;
+      console.error("Error cargando conexión de usuarios:", presenceError);
+      const presenceMeta = $("userPresenceMeta");
+      if (presenceMeta) {
+        presenceMeta.textContent =
+          `No se pudo cargar el estado de conexión: ${presenceError.message}. Revisa que aplicaste user-presence.sql.`;
+      }
+    } else {
+      state.userPresence = new Map(
+        (presenceRows || []).map((row) => [String(row.profile_id), row.last_seen_at])
+      );
+      const onlineCount = state.profiles.filter((user) => {
+        const lastSeen = state.userPresence.get(String(user.id));
+        return user.active && lastSeen && Date.now() - new Date(lastSeen).getTime() <= 90_000;
+      }).length;
+      const presenceMeta = $("userPresenceMeta");
+      if (presenceMeta) {
+        presenceMeta.textContent =
+          state.presenceWriteError ||
+          `${onlineCount} de ${state.profiles.length} usuarios en línea · pasa a desconectado tras 90 s sin señal.`;
+      }
+    }
+  }
 
   if (state.profile.role === "admin") {
     const editSelect = $("editUserSelect");
@@ -2274,13 +2352,27 @@ async function loadUsers() {
   }
 
   tbody.innerHTML = state.profiles
-    .map(
-      (u) => `
+    .map((u) => {
+      const lastSeen = state.userPresence.get(String(u.id));
+      const isOnline = Boolean(u.active && lastSeen && Date.now() - new Date(lastSeen).getTime() <= 90_000);
+      const connectionStatus = state.profile.role !== "admin"
+        ? "—"
+        : presenceLoadError
+          ? "No disponible"
+          : isOnline
+            ? `En línea · ${new Date(lastSeen).toLocaleTimeString("es-VE")}`
+            : lastSeen
+              ? `Desconectado · ${new Date(lastSeen).toLocaleString("es-VE")}`
+              : "Sin conexión registrada";
+      return `
       <tr>
         <td><strong>${u.username}</strong></td>
         <td>${u.full_name}</td>
         <td>${ROLE_LABELS[u.role] || u.role}</td>
         <td><span class="status-tag ${u.active ? "success" : ""}">${u.active ? "Activo" : "Bloqueado"}</span></td>
+        <td>${state.profile.role === "admin"
+          ? `<span class="status-tag ${isOnline ? "success" : ""}">${connectionStatus}</span>`
+          : "—"}</td>
         <td>
           ${
             u.id === state.profile.id
@@ -2294,7 +2386,7 @@ async function loadUsers() {
           }
         </td>
       </tr>`
-    )
+    })
     .join("");
 
   tbody.querySelectorAll("[data-edit-user]").forEach((btn) => {
@@ -2987,6 +3079,10 @@ async function bootstrapSession(session) {
   bootstrapping = true;
   try {
     if (!session) {
+      if (state.presenceHeartbeatTimer) {
+        clearInterval(state.presenceHeartbeatTimer);
+        state.presenceHeartbeatTimer = null;
+      }
       $("authOverlay")?.classList.remove("hidden");
       return;
     }
@@ -3013,6 +3109,7 @@ async function bootstrapSession(session) {
     state.profile = profile;
     $("authOverlay")?.classList.add("hidden");
     applyRolePermissions();
+    await startUserPresenceHeartbeat();
     await loadCatalogs();
     await Promise.all([
       loadUsers(),
@@ -3288,6 +3385,10 @@ function bindEvents() {
     stopAlarmUI();
     if (state.alarmChannel) sb.removeChannel(state.alarmChannel);
     if (state.operationEventChannel) sb.removeChannel(state.operationEventChannel);
+    if (state.presenceHeartbeatTimer) {
+      clearInterval(state.presenceHeartbeatTimer);
+      state.presenceHeartbeatTimer = null;
+    }
     await sb.auth.signOut();
     location.reload();
   });
