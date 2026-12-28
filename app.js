@@ -3158,7 +3158,6 @@ function bindEvents() {
     const { error } = await sb.from("alert_triggers").insert({
       title: "Alerta semanal de gasoil",
       message: `Disparada por ${getActorName()}. Reportar nivel disponible.`,
-      created_by: state.profile.id,
     });
     if (error) return showToast("Error al disparar alarma: " + error.message);
     showToast("Alarma enviada en tiempo real.");
