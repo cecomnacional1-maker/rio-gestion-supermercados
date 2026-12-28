@@ -37,6 +37,7 @@ const state = {
   rondaRows: [],
   operationEventRows: [],
   receptionRows: [],
+  receptionPhotoUrls: new Map(),
 };
 
 const ROLE_LABELS = {
@@ -455,9 +456,7 @@ function switchPage(pageId, templateCode = "") {
 }
 
 function setReceptionTab(tabName) {
-  const allowedTabs = state.profile?.role === "inspector"
-    ? ["new"]
-    : ["summary", "new", "gate", "history"];
+  const allowedTabs = ["summary", "new", "gate", "history"];
   if (!allowedTabs.includes(tabName)) return;
   document.querySelectorAll("[data-reception-tab]").forEach((button) => {
     const active = button.dataset.receptionTab === tabName;
@@ -533,6 +532,12 @@ function renderReceptionModule() {
       const invoiceCell = row.stage === "dock" && !readOnly
         ? `<input class="reception-inline-input" data-reception-invoice="${escapeReceptionHtml(row.id)}" value="${escapeReceptionHtml(row.invoice_number || "")}" maxlength="100" aria-label="Factura de ${escapeReceptionHtml(row.unit)}">`
         : escapeReceptionHtml(row.invoice_number || "—");
+      const photoLinks = (row.photo_paths || []).map((path, index) => {
+        const signedUrl = state.receptionPhotoUrls.get(path);
+        return signedUrl
+          ? `<a href="${escapeReceptionHtml(signedUrl)}" target="_blank" rel="noopener noreferrer">Foto ${index + 1}</a>`
+          : "";
+      }).filter(Boolean).join(" · ") || "—";
       return `<tr>
         <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
         <td>${escapeReceptionHtml(store?.name || "—")}</td>
@@ -540,16 +545,23 @@ function renderReceptionModule() {
         <td>${escapeReceptionHtml(row.unit)}</td>
         <td>${escapeReceptionHtml(row.driver)}</td>
         <td>${invoiceCell}</td>
+        <td>${photoLinks}</td>
         <td>${receptionStageLabel(row.stage)}</td>
         <td>${readOnly ? "Solo lectura" : `<button class="button button-soft" type="button" data-reception-advance="${escapeReceptionHtml(row.id)}" data-next-stage="${nextStage}">${actionLabel}</button>`}</td>
       </tr>`;
-    }).join("") || '<tr><td colspan="8">No hay unidades esperando en portón o muelle.</td></tr>';
+    }).join("") || '<tr><td colspan="9">No hay unidades esperando en portón o muelle.</td></tr>';
   }
 
   const historyTable = $("receptionHistoryTable");
   if (historyTable) {
     historyTable.innerHTML = [...rows].reverse().map((row) => {
       const store = storeById.get(String(row.store_id));
+      const photoLinks = (row.photo_paths || []).map((path, index) => {
+        const signedUrl = state.receptionPhotoUrls.get(path);
+        return signedUrl
+          ? `<a href="${escapeReceptionHtml(signedUrl)}" target="_blank" rel="noopener noreferrer">Foto ${index + 1}</a>`
+          : "";
+      }).filter(Boolean).join(" · ") || "—";
       return `<tr>
         <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
         <td>${escapeReceptionHtml(store?.name || "—")}</td>
@@ -559,9 +571,10 @@ function renderReceptionModule() {
         <td>${escapeReceptionHtml(row.invoice_number || "—")}</td>
         <td>${escapeReceptionHtml(row.seals || "—")}</td>
         <td>${escapeReceptionHtml(receptionStageLabel(row.stage))}${row.status === "cancelled" ? " · Anulado" : ""}</td>
+        <td>${photoLinks}</td>
         <td>${escapeReceptionHtml(row.created_by_name || "—")}</td>
       </tr>`;
-    }).join("") || '<tr><td colspan="9">No hay operaciones para el período seleccionado.</td></tr>';
+    }).join("") || '<tr><td colspan="10">No hay operaciones para el período seleccionado.</td></tr>';
   }
 }
 
@@ -570,19 +583,23 @@ async function loadReceptionModule() {
   const role = state.profile.role;
   const inspector = role === "inspector";
   document.querySelectorAll("[data-reception-tab]").forEach((button) => {
-    button.hidden = inspector && button.dataset.receptionTab !== "new";
+    button.hidden = false;
   });
   if (inspector) {
-    setReceptionTab("new");
     const storeSelect = $("receptionEntryStore");
     if (storeSelect) {
       storeSelect.value = String(state.profile.store_id || "");
       storeSelect.disabled = true;
     }
     $("receptionActor").value = getActorName();
-    $("receptionStatus").textContent = "Como inspector, solo puedes registrar llegadas en la tienda asignada.";
-    state.receptionRows = [];
-    return;
+    const activeTab = document.querySelector("[data-reception-tab].active")?.dataset.receptionTab;
+    setReceptionTab(
+      !activeTab || activeTab === "summary"
+        ? "gate"
+        : ["new", "gate", "history"].includes(activeTab)
+          ? activeTab
+          : "gate"
+    );
   }
 
   const fromDate = $("receptionDateFrom");
@@ -609,7 +626,7 @@ async function loadReceptionModule() {
   for (let offset = 0; ; offset += pageSize) {
     let query = sb
       .from("reception_movements")
-      .select("id, store_id, provider, unit, driver, driver_identity, invoice_number, seals, observations, status, stage, gate_at, dock_at, exit_at, created_at, created_by_name")
+        .select("id, store_id, provider, unit, driver, driver_identity, invoice_number, seals, observations, photo_paths, status, stage, gate_at, dock_at, exit_at, created_at, created_by_name")
       .in("store_id", stores.map((store) => store.id))
       .order("created_at", { ascending: false })
       .range(offset, offset + pageSize - 1);
@@ -634,6 +651,21 @@ async function loadReceptionModule() {
     return;
   }
   state.receptionRows = rows;
+  const visibleRows = rows.slice(0, 100);
+  const photoPaths = [...new Set(visibleRows.flatMap((row) => row.photo_paths || []))];
+  state.receptionPhotoUrls = new Map();
+  if (photoPaths.length) {
+    const { data, error } = await sb.storage
+      .from(RONDA_STORAGE_BUCKET)
+      .createSignedUrls(photoPaths, 3600);
+    if (error) {
+      console.error("No se pudieron firmar las fotos de recepción:", error);
+    } else {
+      (data || []).forEach((item) => {
+        if (item.path && item.signedUrl) state.receptionPhotoUrls.set(item.path, item.signedUrl);
+      });
+    }
+  }
   renderReceptionModule();
   status.textContent = `${state.receptionRows.length} operación(es) en el período seleccionado.`;
 }
@@ -646,7 +678,49 @@ async function submitReceptionMovement(event) {
   }
   const submitButton = event.currentTarget.querySelector('button[type="submit"]');
   if (submitButton) submitButton.disabled = true;
+  const files = Array.from($("receptionPhotos")?.files || []);
+  if (files.length > RONDA_MAX_PHOTOS) {
+    if (submitButton) submitButton.disabled = false;
+    return showToast(`Puedes adjuntar un máximo de ${RONDA_MAX_PHOTOS} fotos.`);
+  }
+  if (files.some((file) =>
+    !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+    file.size > RONDA_MAX_PHOTO_BYTES
+  )) {
+    if (submitButton) submitButton.disabled = false;
+    return showToast("Usa fotos JPG, PNG o WEBP de hasta 10 MB cada una.");
+  }
+  if (files.reduce((total, file) => total + file.size, 0) > RONDA_MAX_TOTAL_BYTES) {
+    if (submitButton) submitButton.disabled = false;
+    return showToast("El conjunto de fotos no puede superar los 30 MB por llegada.");
+  }
+  if (files.length && !window.crypto?.randomUUID) {
+    if (submitButton) submitButton.disabled = false;
+    return showToast("Este navegador no permite generar nombres seguros para las fotos.");
+  }
+
+  const uploadedPaths = [];
+  const removeUploadedPhotos = async () => {
+    if (!uploadedPaths.length) return;
+    const { error } = await sb.storage.from(RONDA_STORAGE_BUCKET).remove(uploadedPaths);
+    if (error) {
+      console.error("No se pudieron retirar fotos de una llegada que no se guardó:", error);
+      showToast(`La llegada falló y algunas fotos temporales no se eliminaron: ${error.message}`);
+    } else {
+      uploadedPaths.length = 0;
+    }
+  };
   try {
+    for (const file of files) {
+      const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+      const path = `reception/${storeId}/${window.crypto.randomUUID()}.${extension}`;
+      const { error } = await sb.storage
+        .from(RONDA_STORAGE_BUCKET)
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (error) throw error;
+      uploadedPaths.push(path);
+    }
+
     const { error } = await sb.from("reception_movements").insert({
       store_id: storeId,
       provider: $("receptionProvider").value.trim(),
@@ -656,8 +730,10 @@ async function submitReceptionMovement(event) {
       invoice_number: $("receptionInvoice").value.trim() || null,
       seals: $("receptionSeals").value.trim() || null,
       observations: $("receptionNotes").value.trim() || null,
+      photo_paths: uploadedPaths,
     });
     if (error) throw error;
+    uploadedPaths.length = 0;
     showToast("Llegada registrada en portón.");
     event.currentTarget.reset();
     $("receptionActor").value = getActorName();
@@ -665,9 +741,10 @@ async function submitReceptionMovement(event) {
       $("receptionEntryStore").value = String(state.profile.store_id);
       $("receptionEntryStore").disabled = true;
     }
-    setReceptionTab(state.profile?.role === "inspector" ? "new" : "gate");
+    setReceptionTab("gate");
     await loadReceptionModule();
   } catch (error) {
+    await removeUploadedPhotos();
     showToast(`Error registrando la llegada: ${error.message}`);
   } finally {
     if (submitButton) submitButton.disabled = false;
@@ -4042,7 +4119,7 @@ function bindEvents() {
   document.querySelectorAll("[data-reception-tab]").forEach((button) => {
     button.addEventListener("click", async () => {
       const tabName = button.dataset.receptionTab;
-      if (!tabName || (state.profile?.role === "inspector" && tabName !== "new")) return;
+      if (!tabName) return;
       setReceptionTab(tabName);
       if (tabName !== "new") await loadReceptionModule();
     });

@@ -44,7 +44,7 @@ Después de instalar las tablas y políticas base, ejecuta `supabase/reception-a
 - **Supervisor de Tienda:** alcance de su tienda; puede editar horarios y agregar inspectores, pero no modificar metas de personal.
 - **Operador CECOM:** alcance de una tienda regular; solo puede registrar y consultar los formatos de conteo de clientes, hurtos y consumos. No administra usuarios.
 - **Operador CENDI:** se asigna a un CENDI; solo accede a Control de Recepción y Rondas Perimetrales de ese CENDI.
-- **Inspector:** se asigna a una tienda; únicamente puede registrar llegadas en Recepción, sin consultar ni modificar el historial.
+- **Inspector:** se asigna a una tienda; puede consultar la recepción de esa tienda, registrar llegadas con fotos, mover camiones de portón a muelle y registrar salida. No tiene acceso a otros módulos.
 - En Usuarios y permisos, asigna cada cuenta al rol y la tienda/región correctos. Los dos roles CECOM/CENDI son distintos; un Operador CENDI debe asignarse a una tienda marcada como CENDI.
 - El color personal se puede definir desde la edición de la cuenta cuando tengas los colores.
 
@@ -80,8 +80,8 @@ Para actualizar una instalación existente:
 
 1. En Supabase SQL Editor, ejecuta `supabase/manager-dashboard-and-first-password.sql` después de las migraciones base del Resumen, arqueos, valijas y eventos de tiendas. La migración agrega el rol de gerente, los permisos de lectura nacional del Resumen y el indicador de cambio de contraseña inicial; detiene la ejecución si faltan tablas o RLS.
 2. Ejecuta `supabase/reception-access-and-data.sql` después de que existan `profiles`, `stores`, `regions`, `fuel_reports`, `form_submissions`, `perimeter_rounds`, las tablas de horarios y los módulos de arqueos/valijas.
-3. Ejecuta `supabase/role-access-refinements.sql` para habilitar Operador CENDI, limitar formatos/tiendas, extender la vista de solo lectura del gerente y fijar el máximo de dos administradores.
-4. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=60`.
+3. Ejecuta `supabase/role-access-refinements.sql` para habilitar Operador CENDI, limitar formatos/tiendas, permitir al Inspector administrar el flujo de Recepción de su tienda y adjuntar fotos privadas, extender la vista de solo lectura del gerente y fijar el máximo de dos administradores.
+4. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=61`.
 5. Despliega la Edge Function `manage-users` actualizada.
 6. En Usuarios y permisos, asigna cada usuario a su rol y ubicación; un usuario CENDI debe usar el rol **Operador CENDI**.
 7. En Supabase SQL Editor, ejecuta (o vuelve a ejecutar) `supabase/store-staff-targets.sql` para permitir solo al administrador editar metas por tienda en Horarios y asistencia.
