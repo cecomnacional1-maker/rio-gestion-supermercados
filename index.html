@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=33" />
+    <link rel="stylesheet" href="./styles.css?v=34" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:rgba(10,30,36,.78);backdrop-filter:blur(6px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -88,6 +88,7 @@
             <button class="nav-link active" data-page="dashboard"><span class="nav-icon">▦</span> Resumen</button>
             <button class="nav-link" data-page="afluencia"><span class="nav-icon">↗</span> Afluencia de clientes</button>
             <button class="nav-link" data-page="gasoil"><span class="nav-icon">◉</span> Control de gasoil <span class="nav-badge">Lun</span></button>
+            <button class="nav-link" data-page="aperturas-cierres"><span class="nav-icon">◷</span> Aperturas y cierres</button>
             <button class="nav-link" data-page="pernocta"><span class="nav-icon">⌂</span> Ronda perimetral</button>
 
             <div class="sidebar-group-label">Formatos activos (6)</div>
@@ -478,7 +479,7 @@
               <article class="panel fuel-list-panel">
                 <div class="panel-heading"><div><h2>Seguimiento de tiendas</h2><p>El Marqués no tiene planta y queda fuera de este control.</p></div></div>
                 <div class="fuel-summary"><span>Tiendas con planta</span><strong>23</strong><small id="fuelReportedCount">Sincronizado con Supabase</small></div>
-                <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Disponible</th><th>Nivel</th><th>Estado</th></tr></thead><tbody id="fuelTable"></tbody></table></div>
+                <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Disponible</th><th>Nivel</th><th>Registrado por</th><th>Estado</th></tr></thead><tbody id="fuelTable"></tbody></table></div>
               </article>
             </div>
           </section>
@@ -627,28 +628,83 @@
                 <div class="panel-heading"><div><h2>Registrar inspección externa</h2><p>Frente, laterales, accesos y perímetro</p></div></div>
                 <form id="rondaExternaForm">
                   <label class="field-label">TIENDA<select id="rondaStore" required></select></label>
+                  <label class="field-label">REGISTRADO POR<input id="rondaActorName" type="text" readonly /></label>
                   <label class="field-label">CONDICIÓN GENERAL
                     <select id="rondaStatus" required>
                       <option value="sin_novedad">Sin novedad</option>
                       <option value="con_novedad">Con novedad</option>
                     </select>
                   </label>
-                  <label class="field-label">FOTOS EXTERNAS (MÚLTIPLE)<input id="rondaPhotos" type="file" accept="image/*" capture="environment" multiple required /></label>
+                  <label class="field-label">FOTOS EXTERNAS (MÁX. 10, 30 MB TOTAL, JPG/PNG/WEBP)<input id="rondaPhotos" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple required /></label>
                   <div id="rondaPreviewGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;margin-bottom:12px;"></div>
                   <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="rondaNotes" type="text" placeholder="Ej. Fachada, portón y andén sin novedad" /></label>
                   <button class="button button-primary full-width" type="submit">Guardar ronda con fotos</button>
                 </form>
               </article>
+            </div>
+            <div class="filter-strip history-filters">
+              <label><span>DESDE</span><input id="rondaDateFrom" type="date" /></label>
+              <label><span>HASTA</span><input id="rondaDateTo" type="date" /></label>
+              <label><span>REGIÓN</span><select id="rondaRegion"></select></label>
+              <label><span>TIENDA</span><select id="rondaStoreFilter"></select></label>
+              <label><span>CONDICIÓN</span><select id="rondaConditionFilter"><option value="">Todas</option><option value="sin_novedad">Sin novedad</option><option value="con_novedad">Con novedad</option></select></label>
+              <button class="button button-primary" id="rondaApplyFilters" type="button">Aplicar filtros</button>
+              <button class="button button-soft" id="rondaExportBtn" type="button" disabled>Exportar CSV</button>
+            </div>
+            <div class="history-notice" role="status" id="rondaHistoryStatus">Deja las fechas vacías para consultar todo el historial de rondas.</div>
+            <article class="panel history-panel">
+              <div class="panel-heading"><div><h2>Historial de rondas externas</h2><p id="rondaHistoryMeta">Aplica filtros para consultar las rondas.</p></div><button class="button button-soft" id="rondaRefreshBtn" type="button">Actualizar</button></div>
+              <p class="history-limitation">El CSV contiene los datos de cada ronda y la cantidad de fotos. Las evidencias se abren desde esta tabla según tu alcance de tiendas.</p>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Fecha</th><th>Tienda</th><th>Registrado por</th><th>Condición</th><th>Observación</th><th>Fotos</th></tr></thead>
+                  <tbody id="rondaTable"><tr><td colspan="6">Aplica filtros para ver registros.</td></tr></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section class="page" id="page-aperturas-cierres">
+            <div class="page-heading">
+              <div><p class="eyebrow">OPERACIÓN DE TIENDAS · AVISOS EN TIEMPO REAL</p><h1>Aperturas y cierres</h1><p class="subtitle">Al registrar el evento, se guarda quién lo reportó y se avisa a los administradores y coordinadores de la región.</p></div>
+            </div>
+            <div class="formats-grid">
               <article class="panel">
-                <div class="panel-heading"><div><h2>Últimas rondas externas</h2><p>Historial de evidencias cargadas</p></div></div>
-                <div class="table-scroll">
-                  <table>
-                    <thead><tr><th>Tienda</th><th>Usuario</th><th>Estado</th><th>Fotos</th></tr></thead>
-                    <tbody id="rondaTable"><tr><td colspan="4">Sin rondas registradas aún.</td></tr></tbody>
-                  </table>
-                </div>
+                <div class="panel-heading"><div><h2>Registrar movimiento</h2><p>Selecciona si la tienda abre o cierra.</p></div></div>
+                <form id="storeOperationEventForm">
+                  <label class="field-label">TIENDA<select id="storeOperationStore" required></select></label>
+                  <label class="field-label">REGISTRADO POR<input id="storeOperationActor" type="text" readonly /></label>
+                  <label class="field-label">EVENTO
+                    <select id="storeOperationType" required>
+                      <option value="opening">Apertura de tienda</option>
+                      <option value="closing">Cierre de tienda</option>
+                    </select>
+                  </label>
+                  <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="storeOperationObservation" type="text" maxlength="500" placeholder="Nota breve del movimiento" /></label>
+                  <button class="button button-primary full-width" type="submit">Registrar y avisar</button>
+                </form>
+                <p class="history-notice" id="storeOperationEventStatus" role="status">Los administradores y coordinadores regionales conectados recibirán el aviso al guardar el registro.</p>
               </article>
             </div>
+            <article class="panel history-panel" id="storeOperationEventHistoryPanel" style="display:none">
+              <div class="panel-heading"><div><h2>Historial de aperturas y cierres</h2><p id="storeOperationHistoryMeta">Filtra eventos por fecha, región y tienda.</p></div></div>
+              <div class="filter-strip history-filters">
+                <label><span>DESDE</span><input id="storeOperationDateFrom" type="date" /></label>
+                <label><span>HASTA</span><input id="storeOperationDateTo" type="date" /></label>
+                <label><span>REGIÓN</span><select id="storeOperationRegion"></select></label>
+                <label><span>TIENDA</span><select id="storeOperationStoreFilter"></select></label>
+                <label><span>EVENTO</span><select id="storeOperationTypeFilter"><option value="">Todos</option><option value="opening">Apertura</option><option value="closing">Cierre</option></select></label>
+                <button class="button button-primary" id="storeOperationApply" type="button">Aplicar filtros</button>
+                <button class="button button-soft" id="storeOperationExport" type="button" disabled>Exportar CSV</button>
+              </div>
+              <div class="history-notice" role="status" id="storeOperationHistoryStatus">Aplica filtros para consultar avisos.</div>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Fecha</th><th>Tienda</th><th>Región</th><th>Evento</th><th>Registrado por</th><th>Observación</th></tr></thead>
+                  <tbody id="storeOperationHistoryTable"><tr><td colspan="6">Aplica filtros para ver registros.</td></tr></tbody>
+                </table>
+              </div>
+            </article>
           </section>
 
           <section class="page" id="page-historial">
@@ -692,15 +748,15 @@
               <p class="history-limitation">La exportación incluye afluencia, hurtos, consumos, gasoil, arqueos y valijas, respetando tu alcance de tiendas.</p>
               <div class="table-scroll">
                 <table>
-                  <thead><tr><th>Fecha</th><th>Módulo</th><th>Región</th><th>Tienda</th><th>Estado</th><th>Litros</th><th>Detalle</th></tr></thead>
-                  <tbody id="historyTable"><tr><td colspan="7">Aplica filtros para ver registros.</td></tr></tbody>
+                  <thead><tr><th>Fecha</th><th>Módulo</th><th>Región</th><th>Tienda</th><th>Registrado por</th><th>Estado</th><th>Litros</th><th>Detalle</th></tr></thead>
+                  <tbody id="historyTable"><tr><td colspan="8">Aplica filtros para ver registros.</td></tr></tbody>
                 </table>
               </div>
             </article>
             <article class="panel history-clear-panel" id="clearOperationalDataPanel" style="display:none">
               <div>
                 <h2>Limpiar registros operativos</h2>
-                <p>Retira los registros operativos —incluidos arqueos, valijas, formularios, gasoil y alertas— de los módulos activos y guarda una copia restaurable. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
+                <p>Retira formularios, gasoil, alertas, arqueos, valijas, rondas y avisos de apertura/cierre de los módulos activos, y guarda una copia restaurable. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
               </div>
               <button class="button button-danger" id="clearOperationalDataBtn" type="button">Archivar y limpiar registros</button>
             </article>
@@ -712,8 +768,8 @@
               <p class="history-notice" id="operationalArchivesStatus">Cargando copias archivadas...</p>
               <div class="table-scroll">
                 <table>
-                  <thead><tr><th>Fecha del archivo</th><th>Creado por</th><th>Registros</th><th>Formularios</th><th>Gasoil</th><th>Arqueos</th><th>Valijas</th><th>Alertas</th><th>Estado</th><th>Acción</th></tr></thead>
-                  <tbody id="operationalArchivesTable"><tr><td colspan="10">No hay copias archivadas.</td></tr></tbody>
+                  <thead><tr><th>Fecha del archivo</th><th>Creado por</th><th>Registros</th><th>Formularios</th><th>Gasoil</th><th>Arqueos</th><th>Valijas</th><th>Alertas</th><th>Rondas</th><th>Aperturas/cierres</th><th>Estado</th><th>Acción</th></tr></thead>
+                  <tbody id="operationalArchivesTable"><tr><td colspan="12">No hay copias archivadas.</td></tr></tbody>
                 </table>
               </div>
             </article>
@@ -726,6 +782,6 @@
       src="https://unpkg.com/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=38"></script>
+    <script charset="utf-8" src="./app.js?v=40"></script>
   </body>
 </html>

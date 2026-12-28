@@ -23,10 +23,13 @@ const state = {
   audioCtx: null,
   alarmInterval: null,
   alarmChannel: null,
+  operationEventChannel: null,
   afluenciaGroup: "day",
   afluenciaCsvRows: [],
   historyRows: [],
   historyDownloadUrl: "",
+  rondaRows: [],
+  operationEventRows: [],
 };
 
 const ROLE_LABELS = {
@@ -410,6 +413,12 @@ function switchPage(pageId, templateCode = "") {
   if (pageId === "pernocta" && typeof window.refreshRondasModule === "function") {
     window.refreshRondasModule();
   }
+  if (
+    pageId === "aperturas-cierres" &&
+    typeof window.refreshStoreOperationEvents === "function"
+  ) {
+    window.refreshStoreOperationEvents();
+  }
   if (pageId === "dashboard" && typeof window.refreshDashboardIndicators === "function") {
     window.refreshDashboardIndicators();
   }
@@ -443,6 +452,8 @@ function applyRolePermissions() {
   if (userNameEl) userNameEl.textContent = state.profile.full_name || state.profile.username;
   if (userScopeEl) userScopeEl.textContent = ROLE_LABELS[role] || role;
   if (avatarEl) avatarEl.textContent = (state.profile.full_name || state.profile.username || "R")[0].toUpperCase();
+  if ($("rondaActorName")) $("rondaActorName").value = getActorName();
+  if ($("storeOperationActor")) $("storeOperationActor").value = getActorName();
 
   const showUsers = ["admin", "coordinator", "supervisor"].includes(role);
   const usersNav = document.querySelector('.nav-link[data-page="usuarios"]');
@@ -459,6 +470,12 @@ function applyRolePermissions() {
   const capEditor = $("fuelCapacityEditor");
   if (capEditor) {
     capEditor.style.display = ["admin", "coordinator", "supervisor"].includes(role) ? "block" : "none";
+  }
+
+  const operationHistoryPanel = $("storeOperationEventHistoryPanel");
+  if (operationHistoryPanel) {
+    operationHistoryPanel.style.display =
+      ["admin", "coordinator"].includes(role) ? "" : "none";
   }
 
   const schedAdmin = $("scheduleAdminCard");
@@ -525,6 +542,10 @@ async function loadCatalogs() {
   state.stores = [...state.visibleStores];
   populateSelects();
   populateHistoryFilters();
+  populateScopedStoreFilters("rondaRegion", "rondaStoreFilter");
+  populateScopedStoreFilters("storeOperationRegion", "storeOperationStoreFilter");
+  setCurrentUserStoreDefault("rondaStore");
+  setCurrentUserStoreDefault("storeOperationStore");
 }
 
 function getStoresForRegion(regionId = "") {
@@ -532,6 +553,37 @@ function getStoresForRegion(regionId = "") {
   return state.visibleStores.filter(
     (store) => String(store.region_id) === String(regionId)
   );
+}
+
+function populateScopedStoreFilters(regionSelectId, storeSelectId) {
+  const regionSelect = $(regionSelectId);
+  const storeSelect = $(storeSelectId);
+  if (!regionSelect || !storeSelect) return;
+
+  const previousRegion = regionSelect.value;
+  const previousStore = storeSelect.value;
+  const regionIds = [...new Set(state.visibleStores.map((store) => String(store.region_id)))];
+  regionSelect.replaceChildren(new Option("Todas las regiones", ""));
+  regionIds.forEach((regionId) => {
+    const region = state.regions.find((item) => String(item.id) === regionId);
+    if (region) regionSelect.add(new Option(region.name, String(region.id)));
+  });
+  if (regionIds.includes(previousRegion)) regionSelect.value = previousRegion;
+
+  const stores = getStoresForRegion(regionSelect.value);
+  storeSelect.replaceChildren(new Option("Todas las tiendas", ""));
+  stores.forEach((store) => storeSelect.add(new Option(store.name, String(store.id))));
+  if (stores.some((store) => String(store.id) === previousStore)) {
+    storeSelect.value = previousStore;
+  }
+}
+
+function setCurrentUserStoreDefault(selectId) {
+  const select = $(selectId);
+  const storeId = state.profile?.store_id;
+  if (select && storeId && state.visibleStores.some((store) => String(store.id) === String(storeId))) {
+    select.value = String(storeId);
+  }
 }
 
 function populateStoreFilter(selectId, regionSelectId) {
@@ -600,7 +652,7 @@ function renderHistoryRows(rows) {
   if (!rows.length) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 7;
+    td.colSpan = 8;
     td.textContent = "No hay registros con estos filtros.";
     tr.append(td);
     tbody.append(tr);
@@ -614,6 +666,7 @@ function renderHistoryRows(rows) {
       row.module,
       row.region,
       row.store,
+      row.recordedBy || "—",
       row.status,
       row.liters,
       row.detail,
@@ -621,7 +674,7 @@ function renderHistoryRows(rows) {
     values.forEach((value, index) => {
       const td = document.createElement("td");
       td.textContent = String(value ?? "");
-      if (index === 6) td.className = "history-detail";
+      if (index === 7) td.className = "history-detail";
       tr.append(td);
     });
     tbody.append(tr);
@@ -700,7 +753,7 @@ async function loadHistoryModule() {
         for (let offset = 0; ; offset += pageSize) {
           let query = sb
             .from("form_submissions")
-            .select("template_id, store_id, answers_json, submitted_at, status")
+            .select("template_id, store_id, answers_json, submitted_at, status, submitted_by_name")
             .in("template_id", templateIds)
             .in("store_id", storeIds)
             .order("submitted_at", { ascending: false })
@@ -720,6 +773,7 @@ async function loadHistoryModule() {
               code: template.code,
               region: regionById.get(String(store.region_id)) || "",
               store: store.name,
+              recordedBy: record.submitted_by_name || "—",
               status: record.status || "Enviado",
               liters: "",
               detail: historyDetailText(record.answers_json),
@@ -736,9 +790,14 @@ async function loadHistoryModule() {
         table: "cash_arqueos",
         columns:
           "store_id, arqueo_number, payment_reference, received_usd, received_bs, " +
-          "visual_usd, visual_bs, opening_observation, visual_observation, status, created_at",
+          "visual_usd, visual_bs, opening_observation, visual_observation, received_by_name, " +
+          "visual_by_name, status, created_at",
         orderColumn: "created_at",
         module: "Arqueos y Pago Móvil",
+        recordedBy: (record) => [
+          record.received_by_name,
+          record.visual_by_name ? `Visual: ${record.visual_by_name}` : "",
+        ].filter(Boolean).join(" / "),
         detail: (record) => [
           `Arqueo: ${record.arqueo_number}`,
           `Referencia: ${record.payment_reference}`,
@@ -755,9 +814,14 @@ async function loadHistoryModule() {
         table: "cash_valijas",
         columns:
           "store_id, seal_number, supervisor_name, retired_usd, retired_bs, " +
-          "delivered_usd, delivered_bs, withdrawal_observation, delivery_observation, status, created_at",
+          "delivered_usd, delivered_bs, withdrawal_observation, delivery_observation, " +
+          "retired_by_name, delivered_by_name, status, created_at",
         orderColumn: "created_at",
         module: "Control de valijas",
+        recordedBy: (record) => [
+          record.retired_by_name,
+          record.delivered_by_name ? `Entrega: ${record.delivered_by_name}` : "",
+        ].filter(Boolean).join(" / "),
         detail: (record) => [
           `Precinto: ${record.seal_number}`,
           `Supervisor: ${record.supervisor_name}`,
@@ -795,6 +859,7 @@ async function loadHistoryModule() {
             code: cashModule.code,
             region: regionById.get(String(store.region_id)) || "",
             store: store.name,
+            recordedBy: cashModule.recordedBy(record) || "—",
             status: cashStatusLabel(record.status),
             liters: "",
             detail: cashModule.detail(record),
@@ -809,7 +874,7 @@ async function loadHistoryModule() {
       for (let offset = 0; ; offset += pageSize) {
         let query = sb
           .from("fuel_reports")
-          .select("store_id, report_date, available_liters")
+          .select("store_id, report_date, available_liters, reported_by_name")
           .in("store_id", storeIds)
           .order("report_date", { ascending: false })
           .range(offset, offset + pageSize - 1);
@@ -827,6 +892,7 @@ async function loadHistoryModule() {
             code: "FUEL",
             region: regionById.get(String(store.region_id)) || "",
             store: store.name,
+            recordedBy: record.reported_by_name || "—",
             status: "Reportado",
             liters: record.available_liters ?? "",
             detail: "Reporte semanal de combustible",
@@ -857,6 +923,425 @@ async function loadHistoryModule() {
   }
 }
 
+const RONDA_STORAGE_BUCKET = "ronda-perimetral";
+const RONDA_MAX_PHOTOS = 10;
+const RONDA_MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const RONDA_MAX_TOTAL_BYTES = 30 * 1024 * 1024;
+
+function setEmptyTableRow(tbody, message, columnCount) {
+  if (!tbody) return;
+  const row = document.createElement("tr");
+  const cell = document.createElement("td");
+  cell.colSpan = columnCount;
+  cell.textContent = message;
+  row.append(cell);
+  tbody.replaceChildren(row);
+}
+
+function filteredStores(regionSelectId, storeSelectId) {
+  const regionId = $(regionSelectId)?.value || "";
+  const storeId = $(storeSelectId)?.value || "";
+  return getStoresForRegion(regionId).filter(
+    (store) => !storeId || String(store.id) === storeId
+  );
+}
+
+function csvValue(value) {
+  let text = String(value ?? "");
+  if (/^\s*[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+function downloadCsv(filename, headings, rows) {
+  const csv = [
+    headings.map(csvValue).join(";"),
+    ...rows.map((row) => row.map(csvValue).join(";")),
+  ].join("\r\n");
+  const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderRondaRows(rows, signedUrls) {
+  const tbody = $("rondaTable");
+  if (!tbody) return;
+  tbody.replaceChildren();
+  if (!rows.length) {
+    setEmptyTableRow(tbody, "No hay rondas para los filtros seleccionados.", 6);
+    return;
+  }
+
+  rows.slice(0, 50).forEach((record) => {
+    const row = document.createElement("tr");
+    const store = state.visibleStores.find((item) => String(item.id) === String(record.store_id));
+    const values = [
+      formatCashDate(record.created_at),
+      store?.name || `Tienda ${record.store_id}`,
+      record.created_by_name || "Usuario",
+      record.condition === "con_novedad" ? "Con novedad" : "Sin novedad",
+      record.observations || "—",
+    ];
+    values.forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    });
+    const photosCell = document.createElement("td");
+    (record.photo_paths || []).forEach((path, index) => {
+      const signedUrl = signedUrls.get(path);
+      if (!signedUrl) return;
+      const link = document.createElement("a");
+      link.href = signedUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = `Foto ${index + 1}`;
+      photosCell.append(link, document.createTextNode(" "));
+    });
+    if (!photosCell.childNodes.length) photosCell.textContent = "Sin fotos disponibles";
+    row.append(photosCell);
+    tbody.append(row);
+  });
+}
+
+async function loadRondasModule() {
+  const status = $("rondaHistoryStatus");
+  const meta = $("rondaHistoryMeta");
+  const applyButton = $("rondaApplyFilters");
+  const exportButton = $("rondaExportBtn");
+  if (!status || !exportButton) return;
+  state.rondaRows = [];
+  exportButton.disabled = true;
+
+  const fromDate = $("rondaDateFrom")?.value || "";
+  const toDate = $("rondaDateTo")?.value || "";
+  if (fromDate && toDate && fromDate > toDate) {
+    status.textContent = "La fecha “Desde” no puede ser posterior a “Hasta”.";
+    if (meta) meta.textContent = "Rango de fechas inválido";
+    setEmptyTableRow($("rondaTable"), "Corrige el rango de fechas.", 6);
+    return;
+  }
+
+  const stores = filteredStores("rondaRegion", "rondaStoreFilter");
+  if (!stores.length) {
+    status.textContent = "No hay tiendas dentro del alcance seleccionado.";
+    if (meta) meta.textContent = "0 rondas";
+    setEmptyTableRow($("rondaTable"), "No hay tiendas en este filtro.", 6);
+    return;
+  }
+
+  if (applyButton) applyButton.disabled = true;
+  status.textContent = "Consultando rondas...";
+  if (meta) meta.textContent = "Cargando historial";
+  setEmptyTableRow($("rondaTable"), "Cargando rondas...", 6);
+
+  try {
+    const rows = [];
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      let query = sb
+        .from("perimeter_rounds")
+        .select("id,store_id,condition,observations,photo_paths,created_by_name,created_at")
+        .in("store_id", stores.map((store) => store.id))
+        .order("created_at", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      if (fromDate) query = query.gte("created_at", new Date(`${fromDate}T00:00:00`).toISOString());
+      if (toDate) query = query.lte("created_at", new Date(`${toDate}T23:59:59.999`).toISOString());
+      const condition = $("rondaConditionFilter")?.value || "";
+      if (condition) query = query.eq("condition", condition);
+      const { data, error } = await query;
+      if (error) throw error;
+      rows.push(...(data || []));
+      if (!data || data.length < pageSize) break;
+    }
+
+    const visibleRows = rows.slice(0, 50);
+    const photoPaths = [...new Set(visibleRows.flatMap((record) => record.photo_paths || []))];
+    const signedUrls = new Map();
+    if (photoPaths.length) {
+      const { data, error } = await sb.storage
+        .from(RONDA_STORAGE_BUCKET)
+        .createSignedUrls(photoPaths, 3600);
+      if (error) throw error;
+      (data || []).forEach((item) => {
+        if (item.path && item.signedUrl) signedUrls.set(item.path, item.signedUrl);
+      });
+    }
+
+    state.rondaRows = rows;
+    renderRondaRows(rows, signedUrls);
+    if (meta) meta.textContent = `${rows.length.toLocaleString("es-VE")} rondas; se muestran hasta 50.`;
+    status.textContent = rows.length
+      ? `Se encontraron ${rows.length.toLocaleString("es-VE")} rondas.`
+      : "No se encontraron rondas con esos filtros.";
+    exportButton.disabled = rows.length === 0;
+    exportButton.onclick = () => {
+      const storeById = new Map(state.visibleStores.map((store) => [String(store.id), store.name]));
+      downloadCsv(
+        `rondas-perimetrales-${fromDate || "inicio"}-${toDate || "hoy"}.csv`,
+        ["Fecha", "Tienda", "Registrado por", "Condición", "Observación", "Fotos"],
+        rows.map((record) => [
+          record.created_at,
+          storeById.get(String(record.store_id)) || `Tienda ${record.store_id}`,
+          record.created_by_name || "Usuario",
+          record.condition === "con_novedad" ? "Con novedad" : "Sin novedad",
+          record.observations || "",
+          `${(record.photo_paths || []).length} foto(s)`,
+        ])
+      );
+    };
+  } catch (error) {
+    console.error("Error consultando rondas perimetrales:", error);
+    status.textContent = `No se pudo cargar el historial de rondas: ${error.message || error}`;
+    if (meta) meta.textContent = "Consulta fallida";
+    setEmptyTableRow($("rondaTable"), `Error: ${error.message || error}`, 6);
+  } finally {
+    if (applyButton) applyButton.disabled = false;
+  }
+}
+
+function renderStoreOperationEventRows(rows) {
+  const tbody = $("storeOperationHistoryTable");
+  if (!tbody) return;
+  tbody.replaceChildren();
+  if (!rows.length) {
+    setEmptyTableRow(tbody, "No hay avisos para los filtros seleccionados.", 6);
+    return;
+  }
+
+  const regionById = new Map(state.regions.map((region) => [String(region.id), region.name]));
+  rows.slice(0, 50).forEach((record) => {
+    const store = state.visibleStores.find((item) => String(item.id) === String(record.store_id));
+    const row = document.createElement("tr");
+    [
+      formatCashDate(record.created_at),
+      record.store_name || store?.name || `Tienda ${record.store_id}`,
+      store ? regionById.get(String(store.region_id)) || "—" : "—",
+      record.event_type === "opening" ? "Apertura" : "Cierre",
+      record.created_by_name || "Usuario",
+      record.observation || "—",
+    ].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    });
+    tbody.append(row);
+  });
+}
+
+async function loadStoreOperationEvents() {
+  if (!["admin", "coordinator"].includes(state.profile?.role)) return;
+  const status = $("storeOperationHistoryStatus");
+  const meta = $("storeOperationHistoryMeta");
+  const applyButton = $("storeOperationApply");
+  const exportButton = $("storeOperationExport");
+  if (!status || !exportButton) return;
+  state.operationEventRows = [];
+  exportButton.disabled = true;
+  const fromDate = $("storeOperationDateFrom")?.value || "";
+  const toDate = $("storeOperationDateTo")?.value || "";
+  if (fromDate && toDate && fromDate > toDate) {
+    status.textContent = "La fecha “Desde” no puede ser posterior a “Hasta”.";
+    if (meta) meta.textContent = "Rango de fechas inválido";
+    setEmptyTableRow($("storeOperationHistoryTable"), "Corrige el rango de fechas.", 6);
+    return;
+  }
+
+  const stores = filteredStores("storeOperationRegion", "storeOperationStoreFilter");
+  if (!stores.length) {
+    status.textContent = "No hay tiendas dentro del alcance seleccionado.";
+    if (meta) meta.textContent = "0 avisos";
+    setEmptyTableRow($("storeOperationHistoryTable"), "No hay tiendas en este filtro.", 6);
+    return;
+  }
+
+  if (applyButton) applyButton.disabled = true;
+  status.textContent = "Consultando avisos...";
+  setEmptyTableRow($("storeOperationHistoryTable"), "Cargando avisos...", 6);
+  try {
+    const rows = [];
+    const pageSize = 1000;
+    for (let offset = 0; ; offset += pageSize) {
+      let query = sb
+        .from("store_operation_events")
+        .select("id,store_id,store_name,event_type,observation,created_by_name,is_restoration,created_at")
+        .in("store_id", stores.map((store) => store.id))
+        .order("created_at", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      if (fromDate) query = query.gte("created_at", new Date(`${fromDate}T00:00:00`).toISOString());
+      if (toDate) query = query.lte("created_at", new Date(`${toDate}T23:59:59.999`).toISOString());
+      const eventType = $("storeOperationTypeFilter")?.value || "";
+      if (eventType) query = query.eq("event_type", eventType);
+      const { data, error } = await query;
+      if (error) throw error;
+      rows.push(...(data || []));
+      if (!data || data.length < pageSize) break;
+    }
+    state.operationEventRows = rows;
+    renderStoreOperationEventRows(rows);
+    if (meta) meta.textContent = `${rows.length.toLocaleString("es-VE")} avisos; se muestran hasta 50.`;
+    status.textContent = rows.length
+      ? `Se encontraron ${rows.length.toLocaleString("es-VE")} avisos.`
+      : "No se encontraron avisos con esos filtros.";
+    exportButton.disabled = rows.length === 0;
+    exportButton.onclick = () => {
+      const regionById = new Map(state.regions.map((region) => [String(region.id), region.name]));
+      const storeById = new Map(state.visibleStores.map((store) => [String(store.id), store]));
+      downloadCsv(
+        `aperturas-cierres-${fromDate || "inicio"}-${toDate || "hoy"}.csv`,
+        ["Fecha", "Tienda", "Región", "Evento", "Registrado por", "Observación"],
+        rows.map((record) => {
+          const store = storeById.get(String(record.store_id));
+          return [
+            record.created_at,
+            record.store_name || store?.name || `Tienda ${record.store_id}`,
+            store ? regionById.get(String(store.region_id)) || "" : "",
+            record.event_type === "opening" ? "Apertura" : "Cierre",
+            record.created_by_name || "Usuario",
+            record.observation || "",
+          ];
+        })
+      );
+    };
+  } catch (error) {
+    console.error("Error consultando avisos de apertura y cierre:", error);
+    status.textContent = `No se pudieron cargar los avisos: ${error.message || error}`;
+    if (meta) meta.textContent = "Consulta fallida";
+    setEmptyTableRow($("storeOperationHistoryTable"), `Error: ${error.message || error}`, 6);
+  } finally {
+    if (applyButton) applyButton.disabled = false;
+  }
+}
+
+window.refreshRondasModule = loadRondasModule;
+window.refreshStoreOperationEvents = loadStoreOperationEvents;
+
+async function savePerimeterRound(event) {
+  event.preventDefault();
+  const form = $("rondaExternaForm");
+  const submitButton = form?.querySelector('[type="submit"]');
+  const storeId = Number($("rondaStore")?.value || 0);
+  const store = state.visibleStores.find((item) => Number(item.id) === storeId);
+  const files = Array.from($("rondaPhotos")?.files || []);
+  if (!store) return showToast("Selecciona una tienda de tu alcance.");
+  if (!files.length) return showToast("Adjunta al menos una foto de la ronda.");
+  if (files.length > RONDA_MAX_PHOTOS) {
+    return showToast(`Puedes adjuntar un máximo de ${RONDA_MAX_PHOTOS} fotos.`);
+  }
+  const invalidFile = files.find((file) =>
+    !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
+    file.size > RONDA_MAX_PHOTO_BYTES
+  );
+  if (invalidFile) {
+    return showToast("Usa fotos JPG, PNG o WEBP de hasta 10 MB cada una.");
+  }
+  if (files.reduce((total, file) => total + file.size, 0) > RONDA_MAX_TOTAL_BYTES) {
+    return showToast("El conjunto de fotos no puede superar los 30 MB por ronda.");
+  }
+  if (!window.crypto?.randomUUID) {
+    return showToast("Este navegador no permite generar nombres seguros para las fotos.");
+  }
+
+  if (submitButton) submitButton.disabled = true;
+  const uploadedPaths = [];
+  const removeUploadedPhotos = async () => {
+    if (!uploadedPaths.length) return null;
+    const { error } = await sb.storage.from(RONDA_STORAGE_BUCKET).remove(uploadedPaths);
+    if (error) {
+      console.error("No se pudieron retirar las fotos de una ronda que no se guardó:", error);
+      return error;
+    }
+    uploadedPaths.length = 0;
+    return null;
+  };
+
+  try {
+    for (const file of files) {
+      const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+      const path = `${storeId}/${window.crypto.randomUUID()}.${extension}`;
+      const { error } = await sb.storage
+        .from(RONDA_STORAGE_BUCKET)
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (error) throw error;
+      uploadedPaths.push(path);
+    }
+
+    const { error } = await sb.from("perimeter_rounds").insert({
+      store_id: storeId,
+      condition: $("rondaStatus")?.value || "sin_novedad",
+      observations: $("rondaNotes")?.value.trim() || null,
+      photo_paths: uploadedPaths,
+    });
+    if (error) {
+      const cleanupError = await removeUploadedPhotos();
+      throw cleanupError
+        ? new Error(`${error.message}. No se pudieron limpiar algunas fotos temporales: ${cleanupError.message}`)
+        : error;
+    }
+
+    showToast("Ronda guardada con tu nombre y evidencias.");
+    form.reset();
+    setCurrentUserStoreDefault("rondaStore");
+    if ($("rondaActorName")) $("rondaActorName").value = getActorName();
+    await loadRondasModule();
+  } catch (error) {
+    const cleanupError = await removeUploadedPhotos();
+    const message = error?.message || String(error);
+    $("rondaHistoryStatus").textContent = `No se pudo guardar la ronda: ${message}`;
+    showToast(`Error guardando la ronda: ${message}`);
+    if (cleanupError) {
+      $("rondaHistoryStatus").textContent += ` También falló la limpieza de fotos temporales: ${cleanupError.message}`;
+    }
+  } finally {
+    if (submitButton) submitButton.disabled = false;
+  }
+}
+
+async function saveStoreOperationEvent(event) {
+  event.preventDefault();
+  const form = $("storeOperationEventForm");
+  const submitButton = form?.querySelector('[type="submit"]');
+  const storeId = Number($("storeOperationStore")?.value || 0);
+  const store = state.visibleStores.find((item) => Number(item.id) === storeId);
+  const status = $("storeOperationEventStatus");
+  if (!store) {
+    if (status) status.textContent = "Selecciona una tienda de tu alcance.";
+    return;
+  }
+  if (submitButton) submitButton.disabled = true;
+  if (status) status.textContent = "Guardando el evento...";
+  try {
+    const { error } = await sb.from("store_operation_events").insert({
+      store_id: storeId,
+      event_type: $("storeOperationType")?.value || "opening",
+      observation: $("storeOperationObservation")?.value.trim() || null,
+    });
+    if (error) throw error;
+    if (status) {
+      status.textContent =
+        "Evento guardado con tu nombre. Los administradores y coordinadores regionales conectados recibirán el aviso en tiempo real.";
+    }
+    showToast("Apertura/cierre registrado.");
+    form.reset();
+    setCurrentUserStoreDefault("storeOperationStore");
+    if ($("storeOperationActor")) $("storeOperationActor").value = getActorName();
+    if (["admin", "coordinator"].includes(state.profile?.role)) {
+      await loadStoreOperationEvents();
+    }
+  } catch (error) {
+    console.error("Error guardando aviso de apertura/cierre:", error);
+    if (status) status.textContent = `No se pudo registrar el evento: ${error.message || error}`;
+    showToast(`Error registrando apertura/cierre: ${error.message || error}`);
+  } finally {
+    if (submitButton) submitButton.disabled = false;
+  }
+}
+
 async function loadOperationalArchives() {
   if (state.profile?.role !== "admin") return;
   const status = $("operationalArchivesStatus");
@@ -871,7 +1356,7 @@ async function loadOperationalArchives() {
     if (!archives.length) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
-      td.colSpan = 10;
+      td.colSpan = 12;
       td.textContent = "No hay copias archivadas.";
       tr.append(td);
       tbody.append(tr);
@@ -896,6 +1381,8 @@ async function loadOperationalArchives() {
         archive.cash_arqueos,
         archive.cash_valijas,
         archive.alert_triggers,
+        archive.perimeter_rounds,
+        archive.store_operation_events,
         archive.restored ? "Restaurado" : "Disponible",
       ];
       cells.forEach((value) => {
@@ -1219,7 +1706,7 @@ window.refreshArqueosModule = async () => {
     const fields =
       "id, store_id, arqueo_number, payment_reference, received_usd, received_bs, " +
       "opening_observation, visual_usd, visual_bs, visual_observation, received_by, " +
-      "visual_by, status, created_at, visual_at";
+      "received_by_name, visual_by, visual_by_name, status, created_at, visual_at";
     const [pending, history] = await Promise.all([
       fetchCashRows("cash_arqueos", fields, storeIds, "created_at", "pending_visual"),
       fetchCashRows("cash_arqueos", fields, storeIds, "created_at", "", 30),
@@ -1249,7 +1736,10 @@ window.refreshArqueosModule = async () => {
         (record) => record.visual_usd == null
           ? "Pendiente"
           : `${formatCashAmount(record.visual_usd, "$")} / ${formatCashAmount(record.visual_bs, "Bs")}`,
-        (record) => getCashActorName(record.visual_by || record.received_by),
+        (record) =>
+          record.visual_by_name ||
+          record.received_by_name ||
+          getCashActorName(record.visual_by || record.received_by),
         (record) => cashStatusLabel(record.status),
       ],
       "Sin arqueos registrados."
@@ -1275,7 +1765,7 @@ window.refreshValijasModule = async () => {
     const fields =
       "id, store_id, seal_number, supervisor_name, retired_usd, retired_bs, " +
       "withdrawal_observation, delivered_usd, delivered_bs, delivery_observation, " +
-      "retired_by, delivered_by, status, created_at, delivered_at";
+      "retired_by, retired_by_name, delivered_by, delivered_by_name, status, created_at, delivered_at";
     const [pending, history] = await Promise.all([
       fetchCashRows("cash_valijas", fields, storeIds, "created_at", "in_transit"),
       fetchCashRows("cash_valijas", fields, storeIds, "created_at", "", 30),
@@ -1305,7 +1795,12 @@ window.refreshValijasModule = async () => {
         (record) => record.delivered_usd == null
           ? "Pendiente"
           : `${formatCashAmount(record.delivered_usd, "$")} / ${formatCashAmount(record.delivered_bs, "Bs")}`,
-        (record) => `${record.supervisor_name} · ${getCashActorName(record.delivered_by || record.retired_by)}`,
+        (record) =>
+          `${record.supervisor_name} · ${
+            record.delivered_by_name ||
+            record.retired_by_name ||
+            getCashActorName(record.delivered_by || record.retired_by)
+          }`,
         (record) => cashStatusLabel(record.status),
       ],
       "Sin valijas registradas."
@@ -1351,7 +1846,7 @@ function populateSelects() {
   populateStoreFilter("storeFilter", "regionFilter");
   populateStoreFilter("scheduleStoreFilter", "scheduleRegionFilter");
 
-  ["fuelStore", "staffStoreSelect", "cfStore", "newStore"].forEach((id) => {
+  ["fuelStore", "staffStoreSelect", "cfStore", "newStore", "storeOperationStore"].forEach((id) => {
     const el = $(id);
     if (el) el.innerHTML = storeOptionsReq;
   });
@@ -1812,7 +2307,11 @@ async function loadUsers() {
 async function loadFuelLogs() {
   const tbody = $("fuelTable");
   if (!tbody) return;
-  const { data, error } = await sb.from("fuel_reports").select("*").limit(50);
+  const { data, error } = await sb
+    .from("fuel_reports")
+    .select("*")
+    .order("report_date", { ascending: false })
+    .limit(50);
   if (error) {
     console.warn("fuel_reports no disponible:", error.message);
     state.fuelLogs = [];
@@ -1823,7 +2322,7 @@ async function loadFuelLogs() {
   tbody.innerHTML = state.visibleStores
     .filter((s) => (s.name || "").toLowerCase() !== "el marqués" && (s.name || "").toLowerCase() !== "el marques")
     .map((store) => {
-      const last = state.fuelLogs.find((f) => f.store_id === store.id);
+      const last = state.fuelLogs.find((f) => Number(f.store_id) === Number(store.id));
       const total = Number(store.internal_tank_l ?? 0) + Number(store.external_tank_l ?? 0);
       const avail = last ? Number(last.available_liters ?? last.available_l ?? 0) : null;
       const pct = total > 0 && avail !== null ? Math.round((avail / total) * 100) : null;
@@ -1832,6 +2331,7 @@ async function loadFuelLogs() {
           <td><strong>${store.name}</strong></td>
           <td>${avail !== null ? `${formatNum(avail)} L` : "Sin reporte"}</td>
           <td>${pct !== null ? `${pct}%` : "—"}</td>
+          <td>${last?.reported_by_name || "—"}</td>
           <td><span class="status-tag ${pct !== null && pct >= 25 ? "success" : ""}">${
             pct === null ? "Pendiente" : pct < 25 ? "Bajo" : "Al día"
           }</span></td>
@@ -1920,6 +2420,32 @@ function subscribeAlarms() {
         row.message || "Revisar reportes pendientes de gasoil / cierre."
       );
     })
+    .subscribe();
+}
+
+function subscribeStoreOperationEvents() {
+  if (state.operationEventChannel) sb.removeChannel(state.operationEventChannel);
+  state.operationEventChannel = sb
+    .channel("rio-store-operation-events")
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "store_operation_events" },
+      (payload) => {
+        const record = payload.new || {};
+        if (record.is_restoration) return;
+        const eventLabel = record.event_type === "opening" ? "apertura" : "cierre";
+        const storeName =
+          record.store_name ||
+          state.visibleStores.find((store) => String(store.id) === String(record.store_id))?.name ||
+          `Tienda ${record.store_id || ""}`;
+        const message = `${record.created_by_name || "Un usuario"} registró la ${eventLabel} de ${storeName}.` +
+          (record.observation ? ` ${record.observation}` : "");
+        startAlarmUI(`Aviso de ${eventLabel} · ${storeName}`, message);
+        if ($("page-aperturas-cierres")?.classList.contains("active")) {
+          loadStoreOperationEvents();
+        }
+      }
+    )
     .subscribe();
 }
 
@@ -2354,6 +2880,7 @@ async function bootstrapSession(session) {
       window.refreshAfluencia(),
     ]);
     subscribeAlarms();
+    subscribeStoreOperationEvents();
 
     if (typeof window.initDynamicFormatsModule === "function") {
       await window.initDynamicFormatsModule();
@@ -2616,6 +3143,8 @@ function bindEvents() {
 
   $("logoutBtn")?.addEventListener("click", async () => {
     stopAlarmUI();
+    if (state.alarmChannel) sb.removeChannel(state.alarmChannel);
+    if (state.operationEventChannel) sb.removeChannel(state.operationEventChannel);
     await sb.auth.signOut();
     location.reload();
   });
@@ -2877,6 +3406,30 @@ function bindEvents() {
   $("historyRegion")?.addEventListener("change", () => {
     populateHistoryStoreFilter();
   });
+  $("rondaRegion")?.addEventListener("change", () => {
+    populateScopedStoreFilters("rondaRegion", "rondaStoreFilter");
+  });
+  $("rondaApplyFilters")?.addEventListener("click", loadRondasModule);
+  $("rondaRefreshBtn")?.addEventListener("click", loadRondasModule);
+  $("rondaExternaForm")?.addEventListener("submit", savePerimeterRound);
+  $("rondaPhotos")?.addEventListener("change", () => {
+    const preview = $("rondaPreviewGrid");
+    if (!preview) return;
+    preview.replaceChildren();
+    Array.from($("rondaPhotos").files || []).forEach((file) => {
+      const image = document.createElement("img");
+      image.src = URL.createObjectURL(file);
+      image.alt = file.name;
+      image.style.cssText = "width:90px;height:72px;object-fit:cover;border-radius:7px;";
+      image.onload = () => URL.revokeObjectURL(image.src);
+      preview.append(image);
+    });
+  });
+  $("storeOperationEventForm")?.addEventListener("submit", saveStoreOperationEvent);
+  $("storeOperationRegion")?.addEventListener("change", () => {
+    populateScopedStoreFilters("storeOperationRegion", "storeOperationStoreFilter");
+  });
+  $("storeOperationApply")?.addEventListener("click", loadStoreOperationEvents);
   $("historyApplyBtn")?.addEventListener("click", loadHistoryModule);
   $("historyRefreshBtn")?.addEventListener("click", loadHistoryModule);
   $("historyExportBtn")?.addEventListener("click", () => {
@@ -2890,6 +3443,7 @@ function bindEvents() {
       ["Código", (row) => row.code],
       ["Región", (row) => row.region],
       ["Tienda", (row) => row.store],
+      ["Registrado por", (row) => row.recordedBy || "No disponible"],
       ["Estado", (row) => row.status],
       ["Litros disponibles", (row) => row.liters],
       ["Detalle", (row) => row.detail],
@@ -2954,6 +3508,8 @@ function bindEvents() {
         "alert_triggers",
         "cash_arqueos",
         "cash_valijas",
+        "perimeter_rounds",
+        "store_operation_events",
       ].reduce(
         (total, key) => total + Number(deleted[key] || 0),
         0
@@ -2978,6 +3534,8 @@ function bindEvents() {
         loadControlFinalModule(),
         window.refreshDashboardIndicators(),
         window.refreshAfluencia(),
+        loadRondasModule(),
+        loadStoreOperationEvents(),
       ]);
       if (typeof window.initDynamicFormatsModule === "function") {
         await window.initDynamicFormatsModule();
@@ -3028,6 +3586,8 @@ function bindEvents() {
         loadControlFinalModule(),
         window.refreshDashboardIndicators(),
         window.refreshAfluencia(),
+        loadRondasModule(),
+        loadStoreOperationEvents(),
       ]);
       if (typeof window.initDynamicFormatsModule === "function") {
         await window.initDynamicFormatsModule();
@@ -3276,6 +3836,21 @@ function bindEvents() {
           </label>`;
       })
       .join("");
+    fillDynamicActorFields(fields, container);
+  }
+
+  function fillDynamicActorFields(fields, container) {
+    const actorFieldPattern =
+      /operador|registrad[oa].*por|nombre.*(usuario|operador)|usuario.*(nombre|operador)/i;
+    fields.forEach((field) => {
+      if (!actorFieldPattern.test(`${field.key || ""} ${field.label || ""}`)) return;
+      const control = Array.from(container.querySelectorAll("input, textarea"))
+        .find((element) => element.name === field.key);
+      if (!control) return;
+      control.value = getActorName();
+      control.readOnly = true;
+      control.title = "Se completa automáticamente con el usuario conectado.";
+    });
   }
 
   async function loadStoresSelect() {
@@ -3431,6 +4006,11 @@ function bindEvents() {
           const num = Number(v);
           answers[k] = v !== "" && !Number.isNaN(num) && String(num) === String(v).trim() ? num : v;
         }
+        const actorFieldPattern =
+          /operador|registrad[oa].*por|nombre.*(usuario|operador)|usuario.*(nombre|operador)/i;
+        Object.keys(answers).forEach((key) => {
+          if (actorFieldPattern.test(key)) answers[key] = getActorName();
+        });
 
         const { error } = await sb.from("form_submissions").insert({
           template_id: tpl.id,
@@ -3449,6 +4029,7 @@ function bindEvents() {
         showToast(`Reporte ${tpl.code} guardado.`);
         setStatusNotice(`Último envío guardado en ${tpl.code}.`);
         form.reset();
+        fillDynamicActorFields(parseSchema(tpl.schema_json), form);
         await loadClientCountsByStore();
         if (typeof window.refreshDashboardIndicators === "function") {
           await window.refreshDashboardIndicators();
