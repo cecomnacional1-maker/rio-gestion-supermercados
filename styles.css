@@ -598,3 +598,51 @@ tbody tr:hover td { background: color-mix(in srgb, var(--mint) 75%, #fff); }
 .users-tab-panel.active { display: contents; }
 /* Con una sola pestaña visible, el panel ocupa todo el ancho del grid. */
 .users-tab-panel.active > .panel { grid-column: 1 / -1; }
+
+/* ── MENÚ SVG ICONS ──────────────────────────────────────────── */
+.nav-icon { width:20px;height:20px;flex-shrink:0;display:flex;align-items:center;justify-content:center; }
+.nav-icon svg { width:17px;height:17px;display:block;transition:transform .15s; }
+.nav-link:hover .nav-icon svg { transform:scale(1.12); }
+.nav-link { font-size:12.5px;letter-spacing:.01em;gap:10px; }
+.sidebar-group-label { margin:16px 10px 4px;font-size:9.5px;letter-spacing:.09em;color:#8fa3ae;font-weight:800;text-transform:uppercase;border-top:1px solid #edf1f0;padding-top:10px; }
+.sidebar-group-label:first-child { border-top:none;margin-top:4px; }
+
+/* ── MEJORA GENERAL DE PARÁMETROS EN FORMULARIOS ────────────── */
+.field-label { display:flex;flex-direction:column;gap:4px;font-size:10px;font-weight:700;letter-spacing:.07em;color:#5f7380;text-transform:uppercase; }
+.field-label input, .field-label select, .field-label textarea {
+  margin-top:2px;padding:9px 11px;border:1.5px solid #d8e3e6;border-radius:8px;
+  font-size:13px;font-weight:400;color:var(--deep);background:#fff;
+  transition:border-color .15s,box-shadow .15s;
+}
+.field-label input:focus, .field-label select:focus, .field-label textarea:focus {
+  outline:none;border-color:var(--teal);box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 15%,transparent);
+}
+.field-label textarea { resize:vertical;min-height:72px; }
+.field-label small { font-size:10.5px;color:#8fa3ae;font-weight:400;text-transform:none;letter-spacing:0; }
+
+/* Folio badge */
+.folio-badge {
+  display:inline-flex;align-items:center;gap:6px;padding:5px 11px;
+  background:color-mix(in srgb,var(--teal) 10%,#fff);border:1.5px solid color-mix(in srgb,var(--teal) 25%,transparent);
+  border-radius:999px;font-size:11px;font-weight:700;color:var(--teal);letter-spacing:.04em;
+}
+
+/* Estado pills (Pendiente / Seguimiento / Finalizado) */
+.estado-pill { display:inline-block;padding:3px 10px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.04em; }
+.estado-pill.pendiente { background:#fff4e0;color:#9a6500; }
+.estado-pill.seguimiento { background:#e8f0fe;color:#2a56c6; }
+.estado-pill.finalizado { background:#e6f7ee;color:#1e7e4a; }
+
+/* Reincidente badge */
+.reincidente-badge { display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;background:#ffeaea;color:#c0392b;font-size:10px;font-weight:700; }
+
+/* Foto upload preview */
+.foto-preview-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:8px;margin-top:8px; }
+.foto-preview-grid img { width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1.5px solid #d8e3e6; }
+
+/* Tabla de actividades / desglose */
+.actividades-table { width:100%;border-collapse:collapse;font-size:12px;margin-top:8px; }
+.actividades-table th { background:color-mix(in srgb,var(--deep) 6%,#fff);padding:7px 10px;text-align:left;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5f7380;border-bottom:2px solid #d8e3e6; }
+.actividades-table td { padding:8px 10px;border-bottom:1px solid #edf1f0;vertical-align:middle; }
+.actividades-table tbody tr:last-child td { border-bottom:none; }
+.actividades-table tbody tr:hover td { background:color-mix(in srgb,var(--mint) 50%,#fff); }
