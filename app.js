@@ -4430,6 +4430,9 @@ function bindEvents() {
       monto_recuperado_usd: usd,
       casos_recuperados: Number($("cfCases")?.value || 0),
       observacion: $("cfNotes")?.value?.trim() || "",
+      factura: $("cfFactura")?.value?.trim() || "",
+      desglose_productos:
+        typeof window.getCfDesglose === "function" ? window.getCfDesglose() : [],
     };
 
     const { error } = await sb.from("form_submissions").insert({
@@ -4444,6 +4447,7 @@ function bindEvents() {
 
     showToast("Control final guardado.");
     $("controlFinalForm").reset();
+    if (typeof window.resetCfDesglose === "function") window.resetCfDesglose();
     if ($("cfDate")) $("cfDate").value = todayISO();
     if ($("cfBs")) $("cfBs").value = "0";
     if ($("cfCases")) $("cfCases").value = "1";
@@ -5113,8 +5117,42 @@ function bindEvents() {
           </label>`;
       })
       .join("");
+    const extraHtml = EXTRA_FIELDS_HTML[tpl.code];
+    if (extraHtml) {
+      container.insertAdjacentHTML(
+        "beforeend",
+        `<div class="dynamic-extra-fields" style="grid-column:1/-1">${extraHtml}</div>`
+      );
+    }
     fillDynamicActorFields(fields, container);
   }
+
+  // Campos adicionales de HUR-REG / CON-REG. Llevan atributo name para guardarse
+  // en answers_json (prefijo hur_/con_ para no chocar con claves del schema).
+  // Las fotos NO llevan name: solo se previsualizan, no se suben (sin bucket definido).
+  const EXTRA_FIELDS_HTML = {
+    "HUR-REG": `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px">
+        <label class="field-label">¿INVOLUCRADO REINCIDENTE?<select id="hurReincidente" name="hur_reincidente"><option value="no">No</option><option value="si">Sí</option></select></label>
+        <label class="field-label">INDICADOR DE DESVIACIÓN<select id="hurDesviado" name="hur_desviado"><option value="no_aplica">No aplica</option><option value="desviado">Desviado</option></select></label>
+      </div>
+      <label class="field-label" style="margin-top:10px">FOTO DEL INVOLUCRADO<input type="file" id="hurFotoInvolucrado" accept="image/*" capture="environment" data-foto-preview="hurFotoPreview" /><div class="foto-preview-grid" id="hurFotoPreview"></div></label>
+      <label class="field-label" style="margin-top:8px">OBSERVACIÓN DETALLADA<textarea id="hurObservacion" name="hur_observacion_detallada" rows="3"></textarea></label>
+      <label class="field-label" style="margin-top:8px">REPORTE DEL SUPERVISOR (PRUEBA)<textarea id="hurReporteSupervisor" name="hur_reporte_supervisor" rows="2"></textarea></label>
+      <div id="hurMedidasWrap" style="display:none;margin-top:8px"><label class="field-label">MEDIDAS CORRECTIVAS<textarea id="hurMedidas" name="hur_medidas_correctivas" rows="2"></textarea></label></div>`,
+    "CON-REG": `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px">
+        <label class="field-label">¿PRODUCTO REINCIDENTE?<select id="conReincidente" name="con_reincidente"><option value="no">No</option><option value="si">Sí</option></select></label>
+        <label class="field-label">CAUSA DE AVERÍA<select id="conCausa" name="con_causa_averia"><option value="">Sin avería</option><option value="negligencia">Negligencia</option><option value="accidente">Accidente</option><option value="mala_maniobra">Mala maniobra</option></select></label>
+      </div>
+      <label class="field-label" style="margin-top:10px">FOTO DEL PRODUCTO AVERIADO<input type="file" id="conFotoAveria" accept="image/*" capture="environment" data-foto-preview="conFotoPreview" /><div class="foto-preview-grid" id="conFotoPreview"></div></label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:10px">
+        <label class="field-label">CANTIDAD AVERIADA<input type="number" id="conCantAveria" name="con_cantidad_averiada" min="0" step="1" /></label>
+        <label class="field-label">GERENCIA RESPONSABLE<input type="text" id="conGerencia" name="con_gerencia_responsable" maxlength="60" /></label>
+        <label class="field-label"># AFECTADO<input type="text" id="conNumAfectado" name="con_numero_afectado" maxlength="30" /></label>
+        <label class="field-label"># AJUSTE O FACTURA<input type="text" id="conNumAjuste" name="con_numero_ajuste_factura" maxlength="30" /></label>
+      </div>`,
+  };
 
   function fillDynamicActorFields(fields, container) {
     const actorFieldPattern =
@@ -5431,6 +5469,7 @@ function bindEvents() {
         const fd = new FormData(form);
         const answers = {};
         for (const [k, v] of fd.entries()) {
+          if (v instanceof File) continue; // los archivos no se serializan en answers_json
           const num = Number(v);
           answers[k] = v !== "" && !Number.isNaN(num) && String(num) === String(v).trim() ? num : v;
         }
@@ -5440,13 +5479,39 @@ function bindEvents() {
           if (actorFieldPattern.test(key)) answers[key] = getActorName();
         });
 
-        const { error } = await sb.from("form_submissions").insert({
+        // Fotos ya subidas a Storage (rutas en buckets privados).
+        if (tpl.code === "HUR-REG") answers.hur_fotos = window._uploadedFotoUrls?.hurFotoInvolucrado || [];
+        if (tpl.code === "CON-REG") answers.con_fotos = window._uploadedFotoUrls?.conFotoAveria || [];
+
+        // Foliado: se genera ANTES del insert para persistirlo en el registro
+        // (requiere new_modules.sql; la columna folio requiere add_folio_column.sql).
+        let folioData = null;
+        if (["HUR-REG", "CON-REG"].includes(tpl.code)) {
+          try {
+            const { data: f, error: folioErr } = await sb.rpc("generate_folio", { p_store_id: storeId });
+            if (folioErr) console.warn("No se pudo generar el folio:", folioErr.message);
+            else folioData = f || null;
+          } catch (folioEx) {
+            console.warn("No se pudo generar el folio:", folioEx);
+          }
+          if (folioData) answers.folio = folioData; // copia en answers_json (funciona sin la columna)
+        }
+
+        const payload = {
           template_id: tpl.id,
           store_id: storeId,
           submitted_by: state.profile?.id || state.user?.id || null,
           status: "enviado",
           answers_json: answers,
-        });
+        };
+        if (folioData) payload.folio = folioData;
+        let { error } = await sb.from("form_submissions").insert(payload);
+        // Si aún no se ejecutó add_folio_column.sql, reintenta sin la columna folio.
+        if (error && folioData && /folio/i.test(error.message || "")) {
+          console.warn("Columna folio no disponible, se guarda solo en answers_json:", error.message);
+          delete payload.folio;
+          ({ error } = await sb.from("form_submissions").insert(payload));
+        }
 
         if (error) {
           setStatusNotice("Error guardando reporte: " + error.message, true);
@@ -5456,7 +5521,21 @@ function bindEvents() {
 
         showToast(`Reporte ${tpl.code} guardado.`);
         setStatusNotice(`Último envío guardado en ${tpl.code}.`);
+
+        if (folioData) {
+          showToast(`Folio generado: ${folioData}`);
+          const folioWrap = document.getElementById("currentFolioWrap");
+          const folioEl = document.getElementById("currentFolio");
+          if (folioEl) folioEl.textContent = folioData;
+          if (folioWrap) folioWrap.style.display = "";
+        }
+
+        window._uploadedFotoUrls.hurFotoInvolucrado = [];
+        window._uploadedFotoUrls.conFotoAveria = [];
         form.reset();
+        form.querySelectorAll(".foto-preview-grid").forEach((g) => { g.innerHTML = ""; });
+        const medidasWrap = document.getElementById("hurMedidasWrap");
+        if (medidasWrap) medidasWrap.style.display = "none";
         fillDynamicActorFields(parseSchema(tpl.schema_json), form);
         await loadClientCountsByStore();
         if (typeof window.refreshDashboardIndicators === "function") {
@@ -5508,3 +5587,406 @@ sb.auth.onAuthStateChange((_event, session) => {
     });
   });
 })();
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MÓDULO: PLANIFICACIÓN DE VISITAS (requiere supabase/migrations/new_modules.sql)
+   Cambios respecto al borrador original:
+   - Los eventos se enlazan una sola vez (dataset.bound); antes se duplicaban en
+     cada visita a la página y provocaban inserts repetidos.
+   - Valores interpolados en innerHTML escapados con escapeReceptionHtml.
+   - Semana por defecto calculada en hora local (no UTC).
+   - "+ Nueva visita" solo visible para admin / coordinator / supervisor
+     (los roles con permiso de escritura según la política visit_plans_write).
+   ═══════════════════════════════════════════════════════════════════════════ */
+(function initPlanificacion() {
+  const SHIFTS = { morning: "Mañana", afternoon: "Tarde", night: "Noche" };
+  const STATUS_LABELS = { pendiente: "Pendiente", seguimiento: "En seguimiento", finalizado: "Finalizado" };
+  const STATUS_NEXT = { pendiente: "seguimiento", seguimiento: "finalizado", finalizado: "pendiente" };
+  const WRITE_ROLES = ["admin", "coordinator", "supervisor"];
+  const esc = (v) => escapeReceptionHtml(v);
+  let planActivities = [];
+
+  function localISO(d) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+  function currentMondayISO() {
+    const d = new Date();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return localISO(d);
+  }
+  function planStores() {
+    return (state.visibleStores && state.visibleStores.length ? state.visibleStores : state.stores) || [];
+  }
+  function storeName(id) {
+    return planStores().find((s) => String(s.id) === String(id))?.name || `Tienda ${id}`;
+  }
+
+  function fillSelects() {
+    const stores = planStores();
+    const storeOpts = stores.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+    const planStore = $("planStore");
+    if (planStore) {
+      const prev = planStore.value;
+      planStore.innerHTML = storeOpts;
+      if (prev) planStore.value = prev;
+    }
+    const filterStore = $("planFilterStore");
+    if (filterStore) {
+      const prev = filterStore.value;
+      filterStore.innerHTML = `<option value="">Todas</option>${storeOpts}`;
+      filterStore.value = prev;
+    }
+    const filterRegion = $("planFilterRegion");
+    if (filterRegion) {
+      const regionIds = new Set(stores.map((s) => String(s.region_id)));
+      const prev = filterRegion.value;
+      filterRegion.innerHTML =
+        `<option value="">Todas</option>` +
+        (state.regions || [])
+          .filter((r) => regionIds.has(String(r.id)))
+          .map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`)
+          .join("");
+      filterRegion.value = prev;
+    }
+    const newBtn = $("planNewBtn");
+    if (newBtn) newBtn.style.display = WRITE_ROLES.includes(state.profile?.role) ? "" : "none";
+  }
+
+  function renderActivityRows() {
+    const tbody = $("planActivitiesTbody");
+    if (!tbody) return;
+    if (!planActivities.length) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:#8fa3ae">Sin gestiones. Usa “+ Gestión”.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = planActivities
+      .map(
+        (act, i) => `
+      <tr>
+        <td><input type="time" data-idx="${i}" data-field="start_time" class="plan-act-input" value="${esc(act.start_time)}" /></td>
+        <td><input type="time" data-idx="${i}" data-field="end_time" class="plan-act-input" value="${esc(act.end_time)}" /></td>
+        <td><input type="text" data-idx="${i}" data-field="description" class="plan-act-input" maxlength="300" style="width:100%" value="${esc(act.description)}" /></td>
+        <td><button type="button" class="button button-soft" data-rm="${i}" aria-label="Quitar gestión">✕</button></td>
+      </tr>`
+      )
+      .join("");
+  }
+
+  function hideForm() {
+    const card = $("planFormCard");
+    if (card) card.style.display = "none";
+    $("planForm")?.reset();
+    planActivities = [];
+    renderActivityRows();
+  }
+
+  async function savePlan(e) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    if (form.dataset.saving) return;
+    const storeId = Number($("planStore")?.value || 0);
+    const weekStart = $("planWeekStart")?.value;
+    if (!storeId || !weekStart) return showToast("Indica semana y tienda.");
+    const activities = planActivities.filter((a) => a.start_time || a.end_time || a.description.trim());
+    for (const a of activities) {
+      if (!a.start_time || !a.end_time || !a.description.trim()) {
+        return showToast("Completa inicio, fin y descripción de cada gestión.");
+      }
+      if (a.start_time === a.end_time) return showToast("La hora de inicio y fin no pueden ser iguales.");
+    }
+    form.dataset.saving = "1";
+    try {
+      const { data: plan, error } = await sb
+        .from("visit_plans")
+        .insert({
+          week_start: weekStart,
+          store_id: storeId,
+          operator_id: state.profile?.id || state.user?.id,
+          shift: $("planShift")?.value || "morning",
+          status: $("planStatus")?.value || "pendiente",
+          notes: $("planNotes")?.value?.trim() || null,
+        })
+        .select()
+        .single();
+      if (error) return showToast("Error guardando visita: " + error.message);
+      if (activities.length) {
+        const { error: actErr } = await sb.from("visit_activities").insert(
+          activities.map((a) => ({
+            plan_id: plan.id,
+            start_time: a.start_time,
+            end_time: a.end_time,
+            description: a.description.trim(),
+          }))
+        );
+        if (actErr) showToast("Visita guardada, pero falló el registro de gestiones: " + actErr.message);
+        else showToast("Visita guardada.");
+      } else {
+        showToast("Visita guardada.");
+      }
+      hideForm();
+      await loadPlanificacion();
+    } finally {
+      delete form.dataset.saving;
+    }
+  }
+
+  async function loadPlanificacion() {
+    const tbody = $("planTable");
+    const meta = $("planMeta");
+    if (!tbody) return;
+    tbody.innerHTML = '<tr><td colspan="7">Cargando…</td></tr>';
+    let query = sb
+      .from("visit_plans")
+      .select("id, week_start, store_id, shift, status, notes, operator_id, operator:profiles!visit_plans_operator_id_fkey(full_name, username), visit_activities(id)")
+      .order("week_start", { ascending: false })
+      .limit(200);
+    const week = $("planFilterWeek")?.value;
+    const storeF = $("planFilterStore")?.value;
+    const regionF = $("planFilterRegion")?.value;
+    const statusF = $("planFilterStatus")?.value;
+    if (week) query = query.gte("week_start", week);
+    if (storeF) query = query.eq("store_id", Number(storeF));
+    else if (regionF) {
+      const ids = planStores().filter((s) => String(s.region_id) === String(regionF)).map((s) => s.id);
+      query = query.in("store_id", ids.length ? ids : [-1]);
+    }
+    if (statusF) query = query.eq("status", statusF);
+
+    const { data, error } = await query;
+    if (error) {
+      tbody.innerHTML = `<tr><td colspan="7">Error: ${esc(error.message)}</td></tr>`;
+      if (meta) meta.textContent = "No se pudo consultar (¿migración new_modules.sql ejecutada?).";
+      return;
+    }
+    if (meta) meta.textContent = `${data.length} visita(s) encontradas.`;
+    if (!data.length) {
+      tbody.innerHTML = '<tr><td colspan="7">Sin visitas para los filtros seleccionados.</td></tr>';
+      return;
+    }
+    const canWrite = WRITE_ROLES.includes(state.profile?.role);
+    tbody.innerHTML = data
+      .map((p) => {
+        const responsable = p.operator?.full_name || p.operator?.username || "—";
+        const status = STATUS_LABELS[p.status] ? p.status : "pendiente";
+        const action = canWrite
+          ? `<button type="button" class="button button-soft" data-plan-status="${esc(p.id)}" data-current="${esc(status)}">→ ${esc(STATUS_LABELS[STATUS_NEXT[status]])}</button>`
+          : "—";
+        return `<tr>
+          <td>${esc(p.week_start)}</td>
+          <td>${esc(storeName(p.store_id))}</td>
+          <td>${esc(SHIFTS[p.shift] || p.shift)}</td>
+          <td>${esc(responsable)}</td>
+          <td>${(p.visit_activities || []).length}</td>
+          <td><span class="estado-pill ${esc(status)}">${esc(STATUS_LABELS[status])}</span></td>
+          <td>${action}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  async function cycleStatus(btn) {
+    const next = STATUS_NEXT[btn.dataset.current] || "pendiente";
+    btn.disabled = true;
+    const { error } = await sb
+      .from("visit_plans")
+      .update({ status: next, updated_at: new Date().toISOString() })
+      .eq("id", btn.dataset.planStatus);
+    if (error) {
+      btn.disabled = false;
+      return showToast("Error actualizando estado: " + error.message);
+    }
+    showToast(`Estado actualizado: ${STATUS_LABELS[next]}`);
+    await loadPlanificacion();
+  }
+
+  function bindOnce() {
+    const page = $("page-planificacion");
+    if (!page || page.dataset.bound) return;
+    page.dataset.bound = "1";
+
+    $("planNewBtn")?.addEventListener("click", () => {
+      planActivities = [];
+      renderActivityRows();
+      if ($("planWeekStart") && !$("planWeekStart").value) $("planWeekStart").value = currentMondayISO();
+      $("planFormCard").style.display = "";
+    });
+    $("planCancelBtn")?.addEventListener("click", hideForm);
+    $("planAddActivity")?.addEventListener("click", () => {
+      planActivities.push({ start_time: "", end_time: "", description: "" });
+      renderActivityRows();
+    });
+    $("planActivitiesTbody")?.addEventListener("input", (e) => {
+      const el = e.target.closest(".plan-act-input");
+      if (!el) return;
+      const act = planActivities[Number(el.dataset.idx)];
+      if (act) act[el.dataset.field] = el.value;
+    });
+    $("planActivitiesTbody")?.addEventListener("click", (e) => {
+      const rm = e.target.closest("[data-rm]");
+      if (!rm) return;
+      planActivities.splice(Number(rm.dataset.rm), 1);
+      renderActivityRows();
+    });
+    $("planForm")?.addEventListener("submit", savePlan);
+    $("planApplyFilters")?.addEventListener("click", loadPlanificacion);
+    $("planRefresh")?.addEventListener("click", loadPlanificacion);
+    $("planTable")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-plan-status]");
+      if (btn) cycleStatus(btn);
+    });
+  }
+
+  function initPlanPage() {
+    bindOnce();
+    fillSelects();
+    renderActivityRows();
+    loadPlanificacion();
+  }
+
+  document.querySelectorAll('[data-page="planificacion"]').forEach((link) => {
+    link.addEventListener("click", () => setTimeout(initPlanPage, 50));
+  });
+})();
+
+/* MÓDULO: DESGLOSE DE PRODUCTOS EN CONTROL FINAL */
+(function initControlFinalDesglose() {
+  let cfProducts = [];
+  const esc = (v) => escapeReceptionHtml(v);
+
+  function renderCfRows() {
+    const tbody = $("cfDesgloseTbody");
+    if (!tbody) return;
+    if (!cfProducts.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="color:#8fa3ae">Sin productos. Usa “+ Producto”.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = cfProducts
+      .map(
+        (p, i) => `
+      <tr>
+        <td><input type="text" data-cf-idx="${i}" data-field="producto" maxlength="120" style="width:100%" value="${esc(p.producto)}" /></td>
+        <td><input type="number" data-cf-idx="${i}" data-field="cantidad" min="0" step="1" style="width:70px" value="${esc(p.cantidad)}" /></td>
+        <td><input type="number" data-cf-idx="${i}" data-field="monto_bs" min="0" step="0.01" style="width:100px" value="${esc(p.monto_bs)}" /></td>
+        <td><input type="number" data-cf-idx="${i}" data-field="monto_usd" min="0" step="0.01" style="width:90px" value="${esc(p.monto_usd)}" /></td>
+        <td><button type="button" class="button button-soft" data-cf-rm="${i}" aria-label="Quitar producto">✕</button></td>
+      </tr>`
+      )
+      .join("");
+  }
+
+  $("cfAddProducto")?.addEventListener("click", () => {
+    cfProducts.push({ producto: "", cantidad: "", monto_bs: "", monto_usd: "" });
+    renderCfRows();
+  });
+  $("cfDesgloseTbody")?.addEventListener("input", (e) => {
+    const el = e.target.closest("[data-cf-idx]");
+    if (!el) return;
+    const p = cfProducts[Number(el.dataset.cfIdx)];
+    if (!p) return;
+    p[el.dataset.field] = el.value;
+    // Autocalcula $ a partir de Bs con la tasa del formulario si $ está vacío o fue autocalculado.
+    if (el.dataset.field === "monto_bs") {
+      const rate = Number($("cfRate")?.value || state.bcvRate || 0);
+      const usdInput = el.closest("tr")?.querySelector('[data-field="monto_usd"]');
+      if (rate > 0 && usdInput && (!p.monto_usd || p._autoUsd)) {
+        p.monto_usd = (Number(el.value || 0) / rate).toFixed(2);
+        p._autoUsd = true;
+        usdInput.value = p.monto_usd;
+      }
+    } else if (el.dataset.field === "monto_usd") {
+      p._autoUsd = false;
+    }
+  });
+  $("cfDesgloseTbody")?.addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-cf-rm]");
+    if (!rm) return;
+    cfProducts.splice(Number(rm.dataset.cfRm), 1);
+    renderCfRows();
+  });
+
+  // Expuesto para el submit de controlFinalForm (answers_json.desglose_productos).
+  window.getCfDesglose = () =>
+    cfProducts
+      .filter((p) => String(p.producto).trim())
+      .map((p) => ({
+        producto: String(p.producto).trim(),
+        cantidad: Number(p.cantidad || 0),
+        monto_bs: Number(p.monto_bs || 0),
+        monto_usd: Number(p.monto_usd || 0),
+      }));
+  window.resetCfDesglose = () => {
+    cfProducts = [];
+    renderCfRows();
+  };
+  renderCfRows();
+})();
+
+/* TOGGLE: medidas correctivas visibles solo si el hurto está marcado como "desviado" */
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "hurDesviado") return;
+  const wrap = $("hurMedidasWrap");
+  if (wrap) wrap.style.display = e.target.value === "desviado" ? "" : "none";
+});
+
+/* ════════════════════════════════════════════
+   MÓDULO: FOTO UPLOAD — Preview + Supabase Storage
+   (requiere supabase/migrations/storage_buckets.sql)
+   ════════════════════════════════════════════ */
+// Map: inputId → [{bucket, path}, …] de fotos ya subidas (buckets privados: se guarda la ruta, no URL pública)
+window._uploadedFotoUrls = window._uploadedFotoUrls || {};
+
+const FOTO_BUCKETS = {
+  hurFotoInvolucrado: "fotos-hurtos",
+  conFotoAveria: "fotos-averias",
+};
+const FOTO_EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+document.addEventListener("change", async (e) => {
+  const input = e.target;
+  const previewId = input?.dataset?.fotoPreview;
+  if (!previewId || input.type !== "file") return;
+  const grid = document.getElementById(previewId);
+  const files = [...(input.files || [])].filter((f) => f.type.startsWith("image/")).slice(0, 5);
+  window._uploadedFotoUrls[input.id] = [];
+  if (grid) {
+    grid.querySelectorAll("img").forEach((img) => URL.revokeObjectURL(img.src));
+    grid.innerHTML = files
+      .map(() => '<div style="width:80px;height:80px;border-radius:8px;background:#edf1f0;display:flex;align-items:center;justify-content:center;font-size:20px">⏳</div>')
+      .join("");
+  }
+  if (!files.length) return;
+
+  const bucket = FOTO_BUCKETS[input.id];
+  const uploaded = [];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const ext = FOTO_EXT[file.type] || (file.name.split(".").pop() || "jpg").toLowerCase();
+    const path = `${state.profile?.id || state.user?.id || "anon"}/${Date.now()}_${i}.${ext}`;
+    if (bucket && sb) {
+      try {
+        const { error } = await sb.storage.from(bucket).upload(path, file, { upsert: false, contentType: file.type });
+        if (error) console.warn(`[foto-upload] Error subiendo ${file.name}:`, error.message);
+        else uploaded.push({ bucket, path });
+      } catch (err) {
+        console.warn("[foto-upload] Excepción:", err?.message || err);
+      }
+    }
+    if (grid && grid.children[i]) {
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(file);
+      img.alt = "Vista previa";
+      img.style.cssText = "width:80px;height:80px;object-fit:cover;border-radius:8px;border:1.5px solid #d8e3e6";
+      grid.replaceChild(img, grid.children[i]);
+    }
+  }
+
+  window._uploadedFotoUrls[input.id] = uploaded;
+  if (bucket) {
+    showToast(
+      uploaded.length === files.length
+        ? `${uploaded.length} foto(s) subida(s) correctamente.`
+        : `${uploaded.length}/${files.length} fotos subidas (revisa la consola para errores).`
+    );
+  }
+});
