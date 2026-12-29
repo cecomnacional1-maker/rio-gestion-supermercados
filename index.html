@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#103b46" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
-    <link rel="stylesheet" href="./styles.css?v=38" />
+    <link rel="stylesheet" href="./styles.css?v=39" />
     <style>
       .auth-overlay{position:fixed;inset:0;z-index:999;display:flex;align-items:center;justify-content:center;background:radial-gradient(900px 600px at 15% 10%,rgba(23,107,102,.55),transparent 60%),radial-gradient(800px 500px at 90% 95%,rgba(57,169,120,.35),transparent 60%),rgba(10,30,36,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:16px}
       .auth-overlay.hidden{display:none}
@@ -636,76 +636,90 @@
           <section class="page" id="page-usuarios">
             <div class="page-heading"><div><p class="eyebrow">ACCESO JERÁRQUICO</p><h1>Usuarios y permisos</h1><p class="subtitle">Crea o bloquea cuentas según tu alcance (vía Edge Function manage-users).</p></div></div>
             <div class="users-grid">
-              <article class="panel" id="createUserCard">
-                <h2>Crear usuario</h2>
-                <form id="createUserForm">
-                  <label class="field-label">USUARIO<input id="newUsername" type="text" required placeholder="ej. sup_marques" /></label>
-                  <label class="field-label">NOMBRE COMPLETO<input id="newFullName" type="text" required /></label>
-                  <label class="field-label">CONTRASEÑA TEMPORAL (MÍN. 8)<input id="newPassword" type="password" minlength="8" required /></label>
-                  <small>El usuario deberá crear su contraseña personal al iniciar sesión por primera vez.</small>
-                  <label class="field-label">ROL<select id="newRole"></select></label>
-                  <label class="field-label" id="newRegionField">REGIÓN<select id="newRegion"></select></label>
-                  <label class="field-label" id="newStoreField">TIENDA<select id="newStore"></select></label>
-                  <button class="button button-primary full-width" type="submit">Crear cuenta</button>
-                </form>
-              </article>
-              <article class="panel" id="editUserCard" style="display:none">
-                <h2>Editar cuenta</h2>
-                <form id="editUserForm" class="admin-management-form">
-                  <label class="field-label">CUENTA
-                    <select id="editUserSelect" required></select>
-                  </label>
-                  <label class="field-label">NOMBRE COMPLETO
-                    <input id="editUserFullName" type="text" required />
-                  </label>
-                  <label class="field-label">COLOR PERSONAL (OPCIONAL)
-                    <input id="editUserColor" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#176b66" />
-                  </label>
-                  <label class="field-label">ROL
-                    <select id="editUserRole" required></select>
-                  </label>
-                  <label class="field-label" id="editUserRegionField">REGIÓN
-                    <select id="editUserRegion"></select>
-                  </label>
-                  <label class="field-label" id="editUserStoreField">TIENDA
-                    <select id="editUserStore"></select>
-                  </label>
-                  <label class="field-label">ESTADO
-                    <select id="editUserActive">
-                      <option value="true">Activo</option>
-                      <option value="false">Bloqueado</option>
-                    </select>
-                  </label>
-                  <button class="button button-primary full-width" type="submit">Guardar cambios de cuenta</button>
-                </form>
-              </article>
-              <article class="panel" id="storeAdminCard" style="display:none">
-                <h2>Editar tienda</h2>
-                <form id="storeEditForm" class="admin-management-form">
-                  <label class="field-label">TIENDA
-                    <select id="storeEditSelect" required></select>
-                  </label>
-                  <label class="field-label">NOMBRE
-                    <input id="storeEditName" type="text" required />
-                  </label>
-                  <label class="field-label">REGIÓN
-                    <select id="storeEditRegion" required></select>
-                  </label>
-                  <div class="schedule-time-fields">
-                    <label class="field-label">CAPACIDAD INTERNA (L)
-                      <input id="storeEditInternal" type="number" min="0" step="1" required />
+              <div class="users-tabs-bar" role="tablist">
+                <button class="users-tab active" data-tab="lista" role="tab" type="button">📋 Lista</button>
+                <button class="users-tab" data-tab="crear" role="tab" type="button">➕ Crear</button>
+                <button class="users-tab" data-tab="editar" role="tab" type="button" id="usersTabEditar">✏️ Editar</button>
+                <button class="users-tab" data-tab="tiendas" role="tab" type="button" id="usersTabTiendas">🏪 Tiendas</button>
+              </div>
+              <div class="users-tab-panel active" data-tab-panel="lista">
+                <article class="panel">
+                  <div class="panel-heading"><div><h2>Usuarios en tu alcance</h2><p id="userPresenceMeta">El administrador puede ver la conexión; se actualiza cada 30 segundos.</p></div></div>
+                  <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado de cuenta</th><th id="userPresenceHeader">Conexión</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
+                </article>
+              </div>
+              <div class="users-tab-panel" data-tab-panel="crear">
+                <article class="panel" id="createUserCard">
+                  <h2>Crear usuario</h2>
+                  <form id="createUserForm">
+                    <label class="field-label">USUARIO<input id="newUsername" type="text" required placeholder="ej. sup_marques" /></label>
+                    <label class="field-label">NOMBRE COMPLETO<input id="newFullName" type="text" required /></label>
+                    <label class="field-label">CONTRASEÑA TEMPORAL (MÍN. 8)<input id="newPassword" type="password" minlength="8" required /></label>
+                    <small>El usuario deberá crear su contraseña personal al iniciar sesión por primera vez.</small>
+                    <label class="field-label">ROL<select id="newRole"></select></label>
+                    <label class="field-label" id="newRegionField">REGIÓN<select id="newRegion"></select></label>
+                    <label class="field-label" id="newStoreField">TIENDA<select id="newStore"></select></label>
+                    <button class="button button-primary full-width" type="submit">Crear cuenta</button>
+                  </form>
+                </article>
+              </div>
+              <div class="users-tab-panel" data-tab-panel="editar">
+                <article class="panel" id="editUserCard">
+                  <h2>Editar cuenta</h2>
+                  <form id="editUserForm" class="admin-management-form">
+                    <label class="field-label">CUENTA
+                      <select id="editUserSelect" required></select>
                     </label>
-                    <label class="field-label">CAPACIDAD EXTERNA (L)
-                      <input id="storeEditExternal" type="number" min="0" step="1" required />
+                    <label class="field-label">NOMBRE COMPLETO
+                      <input id="editUserFullName" type="text" required />
                     </label>
-                  </div>
-                  <button class="button button-primary full-width" type="submit">Guardar cambios de tienda</button>
-                </form>
-              </article>
-              <article class="panel">
-                <div class="panel-heading"><div><h2>Usuarios en tu alcance</h2><p id="userPresenceMeta">El administrador puede ver la conexión; se actualiza cada 30 segundos.</p></div></div>
-                <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado de cuenta</th><th id="userPresenceHeader">Conexión</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
-              </article>
+                    <label class="field-label">COLOR PERSONAL (OPCIONAL)
+                      <input id="editUserColor" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#176b66" />
+                    </label>
+                    <label class="field-label">ROL
+                      <select id="editUserRole" required></select>
+                    </label>
+                    <label class="field-label" id="editUserRegionField">REGIÓN
+                      <select id="editUserRegion"></select>
+                    </label>
+                    <label class="field-label" id="editUserStoreField">TIENDA
+                      <select id="editUserStore"></select>
+                    </label>
+                    <label class="field-label">ESTADO
+                      <select id="editUserActive">
+                        <option value="true">Activo</option>
+                        <option value="false">Bloqueado</option>
+                      </select>
+                    </label>
+                    <button class="button button-primary full-width" type="submit">Guardar cambios de cuenta</button>
+                  </form>
+                </article>
+              </div>
+              <div class="users-tab-panel" data-tab-panel="tiendas">
+                <article class="panel" id="storeAdminCard" style="display:none">
+                  <h2>Editar tienda</h2>
+                  <form id="storeEditForm" class="admin-management-form">
+                    <label class="field-label">TIENDA
+                      <select id="storeEditSelect" required></select>
+                    </label>
+                    <label class="field-label">NOMBRE
+                      <input id="storeEditName" type="text" required />
+                    </label>
+                    <label class="field-label">REGIÓN
+                      <select id="storeEditRegion" required></select>
+                    </label>
+                    <div class="schedule-time-fields">
+                      <label class="field-label">CAPACIDAD INTERNA (L)
+                        <input id="storeEditInternal" type="number" min="0" step="1" required />
+                      </label>
+                      <label class="field-label">CAPACIDAD EXTERNA (L)
+                        <input id="storeEditExternal" type="number" min="0" step="1" required />
+                      </label>
+                    </div>
+                    <button class="button button-primary full-width" type="submit">Guardar cambios de tienda</button>
+                  </form>
+                </article>
+              </div>
             </div>
           </section>
 
@@ -967,6 +981,6 @@
       integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p"
       crossorigin="anonymous"
     ></script>
-    <script charset="utf-8" src="./app.js?v=61"></script>
+    <script charset="utf-8" src="./app.js?v=62"></script>
   </body>
 </html>

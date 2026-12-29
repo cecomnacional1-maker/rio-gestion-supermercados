@@ -565,3 +565,36 @@ tbody tr:hover td { background: color-mix(in srgb, var(--mint) 75%, #fff); }
   }
   .metric-card:hover, .button:hover, .nav-link:hover { transform: none; }
 }
+
+/* ── PESTAÑAS USUARIOS ───────────────────────────────────────── */
+.users-tabs-bar {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  /* Fondo claro (no 60% de --deep) para que el texto --ink de las pestañas
+     inactivas mantenga contraste legible. */
+  background: color-mix(in srgb, var(--deep) 8%, #fff);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 16px;
+  grid-column: 1 / -1;
+  overflow-x: auto;
+}
+.users-tab {
+  flex: 1;
+  padding: 10px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 .8rem/1 "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+  white-space: nowrap;
+}
+.users-tab:hover { background: color-mix(in srgb, var(--teal) 15%, transparent); }
+.users-tab.active { background: var(--teal); color: #fff; }
+.users-tab-panel { display: none; grid-column: 1 / -1; }
+.users-tab-panel.active { display: contents; }
+/* Con una sola pestaña visible, el panel ocupa todo el ancho del grid. */
+.users-tab-panel.active > .panel { grid-column: 1 / -1; }

@@ -43,9 +43,6 @@ const state = {
 const ROLE_LABELS = {
   admin: "Administrador Nacional",
   cecom: "CECOM Nacional",
-  cecom_operator: "Operador CECOM",
-  cendi_operator: "Operador CENDI",
-  manager: "Gerente Nacional",
   coordinator: "Coordinador Regional",
   supervisor: "Supervisor de Tienda",
   operator: "Operador",
@@ -399,21 +396,10 @@ function setActiveNav(pageId, templateCode = "") {
 }
 
 function switchPage(pageId, templateCode = "") {
-  const restrictedPages = {
-    cecom_operator: ["registros"],
-    cendi_operator: ["recepcion", "pernocta"],
-    inspector: ["recepcion"],
-  }[state.profile?.role];
+  const restrictedPages = { inspector: ["recepcion"] }[state.profile?.role];
   if (restrictedPages && !restrictedPages.includes(pageId)) {
     pageId = restrictedPages[0];
-    templateCode = state.profile?.role === "cecom_operator" ? "CLI-CNT" : "";
-  }
-  if (
-    state.profile?.role === "cecom_operator" &&
-    pageId === "registros" &&
-    !["CLI-CNT", "HUR-REG", "CON-REG"].includes(templateCode)
-  ) {
-    templateCode = "CLI-CNT";
+    templateCode = "";
   }
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
   const target = $(`page-${pageId}`);
@@ -528,7 +514,7 @@ function renderReceptionModule() {
       const store = storeById.get(String(row.store_id));
       const nextStage = row.stage === "gate" ? "dock" : "exit";
       const actionLabel = row.stage === "gate" ? "Pasar a muelle" : "Registrar salida";
-      const readOnly = state.profile?.role === "manager";
+      const readOnly = false;
       const invoiceCell = row.stage === "dock" && !readOnly
         ? `<input class="reception-inline-input" data-reception-invoice="${escapeReceptionHtml(row.id)}" value="${escapeReceptionHtml(row.invoice_number || "")}" maxlength="100" aria-label="Factura de ${escapeReceptionHtml(row.unit)}">`
         : escapeReceptionHtml(row.invoice_number || "—");
@@ -737,7 +723,7 @@ async function submitReceptionMovement(event) {
     showToast("Llegada registrada en portón.");
     event.currentTarget.reset();
     $("receptionActor").value = getActorName();
-    if (["cecom_operator", "cendi_operator", "inspector"].includes(state.profile?.role)) {
+    if (state.profile?.role === "inspector") {
       $("receptionEntryStore").value = String(state.profile.store_id);
       $("receptionEntryStore").disabled = true;
     }
@@ -886,15 +872,11 @@ function applyRolePermissions() {
   if ($("rondaActorName")) $("rondaActorName").value = getActorName();
   if ($("storeOperationActor")) $("storeOperationActor").value = getActorName();
 
-  const showUsers = ["admin", "coordinator", "supervisor", "manager"].includes(role);
+  const showUsers = ["admin", "coordinator", "supervisor"].includes(role);
   const usersNav = document.querySelector('.nav-link[data-page="usuarios"]');
   if (usersNav) usersNav.style.display = showUsers ? "" : "none";
-  if (role === "cecom_operator" || role === "cendi_operator" || role === "inspector") {
-    const allowedPages = role === "inspector"
-      ? ["recepcion"]
-      : role === "cendi_operator"
-        ? ["recepcion", "pernocta"]
-        : ["registros"];
+  if (role === "inspector") {
+    const allowedPages = ["recepcion"];
     document.querySelectorAll(".nav-link").forEach((el) => {
       el.style.display = allowedPages.includes(el.dataset.page) ? "" : "none";
     });
@@ -921,9 +903,9 @@ function applyRolePermissions() {
   const operationHistoryPanel = $("storeOperationEventHistoryPanel");
   if (operationHistoryPanel) {
     operationHistoryPanel.style.display =
-      ["admin", "cecom", "coordinator", "manager"].includes(role) ? "" : "none";
+      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
-  const canViewStoreOperationCounts = ["admin", "cecom", "coordinator", "manager"].includes(role);
+  const canViewStoreOperationCounts = ["admin", "cecom", "coordinator"].includes(role);
   ["dashStoreOpened", "dashStorePreopening", "dashStoreClosed"].forEach((id) => {
     const metricCard = $(id)?.closest(".metric-card");
     if (metricCard) metricCard.style.display = canViewStoreOperationCounts ? "" : "none";
@@ -931,12 +913,12 @@ function applyRolePermissions() {
   const dashboardOperationPanel = $("dashboardStoreEventsPanel");
   if (dashboardOperationPanel) {
     dashboardOperationPanel.style.display =
-      ["admin", "cecom", "coordinator", "manager"].includes(role) ? "" : "none";
+      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
   const operationNotificationsPanel = $("storeOperationNotificationsPanel");
   if (operationNotificationsPanel) {
     operationNotificationsPanel.style.display =
-      ["admin", "cecom", "coordinator", "manager"].includes(role) ? "" : "none";
+      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
 
   const schedAdmin = $("scheduleAdminCard");
@@ -952,25 +934,8 @@ function applyRolePermissions() {
   const canAdminister = role === "admin";
   if ($("editUserCard")) $("editUserCard").style.display = canAdminister ? "" : "none";
   if ($("storeAdminCard")) $("storeAdminCard").style.display = canAdminister ? "" : "none";
-  if (role === "manager") {
-    ["createUserCard", "editUserCard", "storeAdminCard"].forEach((id) => {
-      const card = $(id);
-      if (card) card.style.display = "none";
-    });
-    document.querySelectorAll(".page form").forEach((form) => {
-      form.hidden = true;
-      form.style.display = "none";
-    });
-    [
-      "saveCapacityBtn",
-      "alarmTriggerBtn",
-      "storeOperationNotificationsMarkAll",
-      "clearOperationalDataBtn",
-    ].forEach((id) => {
-      const button = $(id);
-      if (button) button.style.display = "none";
-    });
-  }
+  if ($("usersTabEditar")) $("usersTabEditar").style.display = canAdminister ? "" : "none";
+  if ($("usersTabTiendas")) $("usersTabTiendas").style.display = canAdminister ? "" : "none";
   if ($("clearOperationalDataPanel")) {
     $("clearOperationalDataPanel").style.display = canAdminister ? "" : "none";
   }
@@ -982,9 +947,7 @@ function applyRolePermissions() {
   if (isMonday && ["admin", "cecom", "operator", "supervisor", "coordinator"].includes(role)) {
     $("alarmBanner")?.classList.add("show");
   }
-  if (role === "cecom_operator") {
-    switchPage("registros", "CLI-CNT");
-  } else if (role === "cendi_operator" || role === "inspector") {
+  if (role === "inspector") {
     switchPage("recepcion");
   }
 }
@@ -1010,7 +973,7 @@ async function loadCatalogs() {
 
   const role = state.profile.role;
   const catalogStores = stores || [];
-  if (["admin", "cecom", "manager"].includes(role)) {
+  if (["admin", "cecom"].includes(role)) {
     state.visibleStores = [...catalogStores];
   } else if (role === "coordinator") {
     state.visibleStores = catalogStores.filter(
@@ -1048,11 +1011,7 @@ function getStoresForRegion(regionId = "") {
 
 function getAssignableStoresForRole(role, regionId = "") {
   const stores = getStoresForRegion(regionId);
-  return role === "cendi_operator"
-    ? stores.filter((store) => store.location_type === "CENDI")
-    : role === "cecom_operator"
-      ? stores.filter((store) => store.location_type !== "CENDI")
-      : stores;
+  return stores;
 }
 
 function populateScopedStoreFilters(regionSelectId, storeSelectId) {
@@ -1814,16 +1773,12 @@ async function loadStoreOperationNotifications(append = false) {
         row.append(cell);
       });
       const actionCell = document.createElement("td");
-      if (state.profile?.role === "manager") {
-        actionCell.textContent = "Solo lectura";
-      } else {
-        const readButton = document.createElement("button");
-        readButton.className = "button button-soft";
-        readButton.type = "button";
-        readButton.dataset.readStoreOperationNotification = String(notification.id);
-        readButton.textContent = "Marcar leído";
-        actionCell.append(readButton);
-      }
+      const readButton = document.createElement("button");
+      readButton.className = "button button-soft";
+      readButton.type = "button";
+      readButton.dataset.readStoreOperationNotification = String(notification.id);
+      readButton.textContent = "Marcar leído";
+      actionCell.append(readButton);
       row.append(actionCell);
       tbody.append(row);
     });
@@ -2562,7 +2517,7 @@ function populateSelects() {
   setCurrentUserStoreDefault("receptionEntryStore");
   const receptionStore = $("receptionEntryStore");
   if (receptionStore) {
-    receptionStore.disabled = ["cendi_operator", "inspector"].includes(state.profile?.role);
+    receptionStore.disabled = state.profile?.role === "inspector";
   }
   const storeEditSelect = $("storeEditSelect");
   if (storeEditSelect) {
@@ -2585,9 +2540,6 @@ function populateSelects() {
       roles = [
         "admin",
         "cecom",
-        "cecom_operator",
-        "cendi_operator",
-        "manager",
         "coordinator",
         "supervisor",
         "operator",
@@ -2601,7 +2553,7 @@ function populateSelects() {
   }
   const editRole = $("editUserRole");
   if (editRole) {
-    editRole.innerHTML = ["cecom", "cecom_operator", "cendi_operator", "manager", "coordinator", "supervisor", "operator", "inspector"]
+    editRole.innerHTML = ["cecom", "coordinator", "supervisor", "operator", "inspector"]
       .map((role) => `<option value="${role}">${ROLE_LABELS[role]}</option>`)
       .join("");
   }
@@ -2640,8 +2592,8 @@ function updateNewUserLocationFields() {
   const storeSelect = $("newStore");
   if (!regionField || !storeField || !regionSelect || !storeSelect) return;
 
-  const needsRegion = ["coordinator", "supervisor", "operator", "cecom_operator", "cendi_operator", "inspector"].includes(role);
-  const needsStore = ["supervisor", "operator", "cecom_operator", "cendi_operator", "inspector"].includes(role);
+  const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
+  const needsStore = ["supervisor", "operator", "inspector"].includes(role);
   regionField.style.display = needsRegion ? "" : "none";
   storeField.style.display = needsStore ? "" : "none";
   regionSelect.required = needsRegion;
@@ -2667,8 +2619,8 @@ function setEditUserLocationOptions(user = null) {
 
   const previousRegionId = regionSelect.value;
   const previousStoreId = storeSelect.value;
-  const needsRegion = ["coordinator", "supervisor", "operator", "cecom_operator", "cendi_operator", "inspector"].includes(role);
-  const needsStore = ["supervisor", "operator", "cecom_operator", "cendi_operator", "inspector"].includes(role);
+  const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
+  const needsStore = ["supervisor", "operator", "inspector"].includes(role);
   regionField.style.display = needsRegion ? "" : "none";
   storeField.style.display = needsStore ? "" : "none";
 
@@ -3148,7 +3100,7 @@ function updateFuelCapacityDisplay() {
 }
 
 async function loadUsers() {
-  if (!["admin", "coordinator", "supervisor", "manager"].includes(state.profile.role)) return;
+  if (!["admin", "coordinator", "supervisor"].includes(state.profile.role)) return;
   const { data, error } = await sb
     .from("profiles")
     .select("id, username, full_name, role, region_id, store_id, active, ui_color")
@@ -3246,9 +3198,6 @@ async function loadUsers() {
           : "—"}</td>
         <td>
           ${
-            state.profile.role === "manager"
-              ? "<small>Solo lectura</small>"
-              :
             u.id === state.profile.id
               ? "<small>Tu cuenta</small>"
               : u.role === "admin"
@@ -3266,6 +3215,7 @@ async function loadUsers() {
   tbody.querySelectorAll("[data-edit-user]").forEach((btn) => {
     btn.addEventListener("click", () => {
       populateEditUserForm(btn.getAttribute("data-edit-user"));
+      document.querySelector('.users-tab[data-tab="editar"]')?.click();
       $("editUserCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
   });
@@ -3494,7 +3444,7 @@ async function refreshDashboardStoreOperationEvents(stores) {
   const preopeningMeta = $("dashStorePreopeningMeta");
   const closedMeta = $("dashStoreClosedMeta");
   if (!panel || !tableBody || !meta) return;
-  if (!["admin", "cecom", "coordinator", "manager"].includes(state.profile?.role)) return;
+  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
   const selectedDate = $("dashboardDate")?.value || todayISO();
   const selectedDateLabel = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("es-VE");
   if (!stores.length) {
@@ -4005,21 +3955,8 @@ async function initializeAuthenticatedApp() {
     await loadReceptionModule();
     return;
   }
-  if (state.profile.role === "cendi_operator") {
-    await Promise.all([
-      loadReceptionModule(),
-      window.refreshRondasModule(),
-    ]);
-    return;
-  }
-  if (state.profile.role === "cecom_operator") {
-    if (typeof window.initDynamicFormatsModule === "function") {
-      await window.initDynamicFormatsModule();
-    }
-    return;
-  }
 
-  if (state.profile.role !== "manager") await startUserPresenceHeartbeat();
+  await startUserPresenceHeartbeat();
   await Promise.all([
     loadUsers(),
     loadFuelLogs(),
@@ -4552,8 +4489,8 @@ function bindEvents() {
     }
 
     const role = $("editUserRole").value;
-    const needsRegion = ["coordinator", "supervisor", "operator", "cecom_operator", "cendi_operator", "inspector"].includes(role);
-    const needsStore = ["supervisor", "operator", "cecom_operator", "cendi_operator", "inspector"].includes(role);
+    const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
+    const needsStore = ["supervisor", "operator", "inspector"].includes(role);
     const region_id = needsRegion ? $("editUserRegion").value || null : null;
     const store_id = needsStore ? Number($("editUserStore").value || 0) : null;
     if (needsRegion && !region_id) return showToast("Selecciona la región de la cuenta.");
@@ -5551,3 +5488,23 @@ sb.auth.onAuthStateChange((_event, session) => {
     bootstrapSession(session);
   }
 });
+
+// Pestañas de la sección Usuarios. Va aquí y no inline en index.html porque la
+// CSP de vercel.json (script-src 'self' https://unpkg.com) bloquea scripts inline.
+(function initUsersTabs() {
+  const bar = document.querySelector(".users-tabs-bar");
+  if (!bar) return;
+  bar.addEventListener("click", (event) => {
+    const btn = event.target.closest(".users-tab");
+    if (!btn) return;
+    const tab = btn.dataset.tab;
+    bar.querySelectorAll(".users-tab").forEach((b) => {
+      const isActive = b === btn;
+      b.classList.toggle("active", isActive);
+      b.setAttribute("aria-selected", isActive ? "true" : "false");
+    });
+    document.querySelectorAll(".users-tab-panel").forEach((panel) => {
+      panel.classList.toggle("active", panel.dataset.tabPanel === tab);
+    });
+  });
+})();
