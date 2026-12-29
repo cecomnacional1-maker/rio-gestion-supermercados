@@ -69,6 +69,7 @@ El proyecto de Apps Script recibido usa Firebase Authentication y Google Sheets;
 - Identidad de quien registra guardada como nombre histórico en formularios, gasoil, alertas, arqueos, valijas y turnos.
 - Filtros regionales para afluencia y resumen, con exportación CSV de los resultados filtrados.
 - Navegación adaptable con menú lateral plegable en escritorio y desplegable en móvil.
+- Plan semanal de visitas por día y tienda para coordinadores; confirmación del supervisor, validación de llegada/salida por CECOM y registro de tareas con auditoría de tiempos.
 - Historial filtrable por fechas, módulo, región y tienda, con descarga CSV compatible con Excel.
 - Limpieza de registros operativos solo para administradores, protegida por Edge Function y confirmación escrita.
 
@@ -81,12 +82,13 @@ Para actualizar una instalación existente:
 1. En Supabase SQL Editor, ejecuta `supabase/manager-dashboard-and-first-password.sql` después de las migraciones base del Resumen, arqueos, valijas y eventos de tiendas. La migración agrega el rol de gerente, los permisos de lectura nacional del Resumen y el indicador de cambio de contraseña inicial; detiene la ejecución si faltan tablas o RLS.
 2. Ejecuta `supabase/reception-access-and-data.sql` después de que existan `profiles`, `stores`, `regions`, `fuel_reports`, `form_submissions`, `perimeter_rounds`, las tablas de horarios y los módulos de arqueos/valijas.
 3. Ejecuta `supabase/role-access-refinements.sql` para habilitar Operador CENDI, limitar formatos/tiendas, permitir al Inspector administrar el flujo de Recepción de su tienda y adjuntar fotos privadas, extender la vista de solo lectura del gerente y fijar el máximo de dos administradores.
-4. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=61`.
+4. Publica `index.html`, `app.js` y `styles.css`; el frontend carga `app.js?v=66`.
 5. Despliega la Edge Function `manage-users` actualizada.
 6. En Usuarios y permisos, asigna cada usuario a su rol y ubicación; un usuario CENDI debe usar el rol **Operador CENDI**.
 7. En Supabase SQL Editor, ejecuta (o vuelve a ejecutar) `supabase/store-staff-targets.sql` para permitir solo al administrador editar metas por tienda en Horarios y asistencia.
 8. Ejecuta `supabase/cecom-store-operation-read.sql` y `supabase/store-operation-notifications.sql` después de tener creada la tabla `store_operation_events`.
 9. Ejecuta la versión corregida de `supabase/user-presence.sql` si todavía no aplicaste la migración de presencia.
 10. Si el archivado operativo ya está instalado, ejecuta `supabase/operational-archive-validation.sql` después de `supabase/clear-operational-data.sql`. En instalaciones nuevas, instala primero las migraciones base de rondas/eventos y archivado.
+11. Después de `supabase/migrations/new_modules.sql`, ejecuta `supabase/migrations/coordinator-visit-workflow.sql` para activar planes semanales por fecha, confirmación de supervisores, check-in/check-out CECOM, tareas diarias y sus políticas RLS. El script valida roles y alcance de tienda en el servidor; no requiere secretos ni Edge Function adicionales.
 
 Antes de dar por terminado el despliegue, prueba cada rol por separado: confirma que el gerente solo consulte, coordinadores trabajen dentro de su región, supervisores editen horarios pero no metas, CECOM registre solo formatos en su tienda, CENDI use solo Recepción y Rondas, e Inspectores solo registren llegadas. Confirma también que no se creen más de dos administradores. No incluyas claves `service_role`, contraseñas ni datos personales reales en archivos estáticos o en el repositorio.

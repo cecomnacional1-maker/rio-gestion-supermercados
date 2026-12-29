@@ -607,6 +607,23 @@ tbody tr:hover td { background: color-mix(in srgb, var(--mint) 75%, #fff); }
 .sidebar-group-label { margin:16px 10px 4px;font-size:9.5px;letter-spacing:.09em;color:#8fa3ae;font-weight:800;text-transform:uppercase;border-top:1px solid #edf1f0;padding-top:10px; }
 .sidebar-group-label:first-child { border-top:none;margin-top:4px; }
 
+.visit-supervisor-alert { margin: 0 0 18px; border-color: color-mix(in srgb, var(--teal) 35%, #d8e3e6); }
+.visit-supervisor-alert[hidden] { display: none; }
+.visit-supervisor-alert .panel-heading { align-items: center; }
+.visit-supervisor-alert .eyebrow { margin-bottom: 5px; }
+.visit-supervisor-alert h2 { margin: 0 0 6px; }
+.visit-supervisor-alert p { margin: 0; }
+.visit-workflow-message { color: #536b74; font-size: 12px; }
+.visit-task-form { display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:16px;align-items:end; }
+#planVisitRows textarea { min-width:220px;min-height:62px; }
+#planVisitRows select { min-width:120px; }
+#coordDailyTasks input,#coordDailyTasks textarea,#coordDailyTasks select { min-width:130px;width:100%;padding:8px;border:1px solid #d8e3e6;border-radius:7px; }
+#coordDailyTasks textarea { min-height:54px; }
+@media(max-width:760px) {
+  .visit-supervisor-alert .panel-heading { align-items:flex-start;flex-direction:column; }
+  .visit-supervisor-alert .button { width:100%; }
+}
+
 /* ── MEJORA GENERAL DE PARÁMETROS EN FORMULARIOS ────────────── */
 .field-label { display:flex;flex-direction:column;gap:4px;font-size:10px;font-weight:700;letter-spacing:.07em;color:#5f7380;text-transform:uppercase; }
 .field-label input, .field-label select, .field-label textarea {

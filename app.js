@@ -30,6 +30,7 @@ const state = {
   operationEventChannel: null,
   operationNotificationChannel: null,
   operationNotifications: [],
+  visitWorkflowChannel: null,
   afluenciaGroup: "day",
   afluenciaCsvRows: [],
   historyRows: [],
@@ -396,9 +397,16 @@ function setActiveNav(pageId, templateCode = "") {
 }
 
 function switchPage(pageId, templateCode = "") {
-  const restrictedPages = { inspector: ["recepcion"] }[state.profile?.role];
-  if (restrictedPages && !restrictedPages.includes(pageId)) {
-    pageId = restrictedPages[0];
+  const role = state.profile?.role;
+  const pageRoles = {
+    "panel-coordinador": ["admin", "coordinator"],
+    planificacion: ["admin", "coordinator"],
+    "visitas-cecom": ["cecom"],
+  };
+  const allowedRoles = pageRoles[pageId];
+  if ((role === "inspector" && pageId !== "recepcion") ||
+      (allowedRoles && !allowedRoles.includes(role))) {
+    pageId = role === "inspector" ? "recepcion" : "dashboard";
     templateCode = "";
   }
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
@@ -439,6 +447,12 @@ function switchPage(pageId, templateCode = "") {
     if (state.profile.role === "admin") loadOperationalArchives();
   }
   if (pageId === "recepcion") loadReceptionModule();
+  if (pageId === "dashboard" && role === "supervisor") {
+    window.loadSupervisorVisitAlert?.();
+  }
+  if (pageId === "panel-coordinador") window.loadCoordinatorVisitPanel?.();
+  if (pageId === "planificacion") window.loadVisitPlanning?.();
+  if (pageId === "visitas-cecom") window.loadCecomVisitValidation?.();
 }
 
 function setReceptionTab(tabName) {
@@ -875,6 +889,17 @@ function applyRolePermissions() {
   const showUsers = ["admin", "coordinator", "supervisor"].includes(role);
   const usersNav = document.querySelector('.nav-link[data-page="usuarios"]');
   if (usersNav) usersNav.style.display = showUsers ? "" : "none";
+  const roleOnlyPages = {
+    "panel-coordinador": ["admin", "coordinator"],
+    planificacion: ["admin", "coordinator"],
+    "visitas-cecom": ["cecom"],
+  };
+  document.querySelectorAll(".nav-link[data-nav-group]").forEach((link) => {
+    const allowed = roleOnlyPages[link.dataset.page];
+    if (allowed && !allowed.includes(role)) link.style.display = "none";
+  });
+  const supervisorAlert = $("visitSupervisorAlert");
+  if (supervisorAlert && role !== "supervisor") supervisorAlert.hidden = true;
   if (role === "inspector") {
     const allowedPages = ["recepcion"];
     document.querySelectorAll(".nav-link").forEach((el) => {
@@ -920,6 +945,12 @@ function applyRolePermissions() {
     operationNotificationsPanel.style.display =
       ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
+  document.querySelectorAll(".sidebar-group-label[data-nav-group]").forEach((label) => {
+    const group = label.dataset.navGroup;
+    const hasVisibleLink = [...document.querySelectorAll(`.nav-link[data-nav-group="${group}"]`)]
+      .some((link) => link.style.display !== "none");
+    label.style.display = hasVisibleLink ? "" : "none";
+  });
 
   const schedAdmin = $("scheduleAdminCard");
   if (schedAdmin) {
@@ -950,6 +981,8 @@ function applyRolePermissions() {
   if (role === "inspector") {
     switchPage("recepcion");
   }
+  if (role === "supervisor") window.loadSupervisorVisitAlert?.();
+  window.subscribeVisitWorkflow?.();
 }
 
 async function loadCatalogs() {
@@ -5588,17 +5621,9 @@ sb.auth.onAuthStateChange((_event, session) => {
   });
 })();
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   MÓDULO: PLANIFICACIÓN DE VISITAS (requiere supabase/migrations/new_modules.sql)
-   Cambios respecto al borrador original:
-   - Los eventos se enlazan una sola vez (dataset.bound); antes se duplicaban en
-     cada visita a la página y provocaban inserts repetidos.
-   - Valores interpolados en innerHTML escapados con escapeReceptionHtml.
-   - Semana por defecto calculada en hora local (no UTC).
-   - "+ Nueva visita" solo visible para admin / coordinator / supervisor
-     (los roles con permiso de escritura según la política visit_plans_write).
-   ═══════════════════════════════════════════════════════════════════════════ */
+/* Compatibilidad con el formulario de visitas anterior; el flujo activo está debajo. */
 (function initPlanificacion() {
+  if ($("planVisitRows")) return;
   const SHIFTS = { morning: "Mañana", afternoon: "Tarde", night: "Noche" };
   const STATUS_LABELS = { pendiente: "Pendiente", seguimiento: "En seguimiento", finalizado: "Finalizado" };
   const STATUS_NEXT = { pendiente: "seguimiento", seguimiento: "finalizado", finalizado: "pendiente" };
@@ -5847,6 +5872,400 @@ sb.auth.onAuthStateChange((_event, session) => {
   document.querySelectorAll('[data-page="planificacion"]').forEach((link) => {
     link.addEventListener("click", () => setTimeout(initPlanPage, 50));
   });
+})();
+
+/* MÓDULO: AGENDA DE VISITAS, CONFIRMACIÓN DE TIENDA Y VALIDACIÓN CECOM */
+(function initVisitWorkflow() {
+  const DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+  const TASK_STATES = ["En proceso", "Seguimiento", "Consolidado"];
+  let visitRows = [];
+  let selectedPlanId = null;
+  const esc = (value) => escapeReceptionHtml(value);
+
+  function todayISO() {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Caracas",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+  function dateOffsetISO(isoDate, days) {
+    const date = new Date(`${isoDate}T12:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+  function mondayOf() {
+    const date = new Date(`${todayISO()}T12:00:00Z`);
+    return dateOffsetISO(todayISO(), -((date.getUTCDay() + 6) % 7));
+  }
+  function dateFromWeek(offset) {
+    const input = $("planWeekStart")?.value;
+    if (!input) return "";
+    return dateOffsetISO(input, Number(offset));
+  }
+  function storesForVisits() {
+    return state.visibleStores || [];
+  }
+  function storeLabel(storeId) {
+    return storesForVisits().find((store) => String(store.id) === String(storeId))?.name || `Tienda ${storeId}`;
+  }
+  function storesOptions(selected = "") {
+    return storesForVisits().map((store) =>
+      `<option value="${esc(store.id)}" ${String(store.id) === String(selected) ? "selected" : ""}>${esc(store.name)}</option>`
+    ).join("");
+  }
+  function renderPlanRows() {
+    const tbody = $("planVisitRows");
+    if (!tbody) return;
+    tbody.innerHTML = visitRows.map((row, index) => `
+      <tr>
+        <td><select class="visit-row-input" data-index="${index}" data-field="day" aria-label="Día de visita">${DAYS.map((day, dayIndex) =>
+          `<option value="${dayIndex}" ${Number(row.day) === dayIndex ? "selected" : ""}>${day}</option>`
+        ).join("")}</select><small>${esc(dateFromWeek(row.day))}</small></td>
+        <td><select class="visit-row-input" data-index="${index}" data-field="storeId" required aria-label="Tienda">${storesOptions(row.storeId)}</select></td>
+        <td><textarea class="visit-row-input" data-index="${index}" data-field="tasksText" maxlength="4000" placeholder="Una tarea u objetivo por línea" required>${esc(row.tasksText)}</textarea></td>
+        <td><button class="button button-soft" type="button" data-remove-visit="${index}" aria-label="Quitar visita">Quitar</button></td>
+      </tr>
+    `).join("");
+  }
+  function addPlanningRow(day = visitRows.length % 7) {
+    visitRows.push({ day, storeId: storesForVisits()[0]?.id || "", tasksText: "" });
+    renderPlanRows();
+  }
+  function openPlanningForm() {
+    const weekStart = $("planWeekStart");
+    if (weekStart && !weekStart.value) weekStart.value = mondayOf();
+    visitRows = [];
+    addPlanningRow(0);
+    $("planFormCard").style.display = "";
+  }
+  function closePlanningForm() {
+    $("planFormCard").style.display = "none";
+    $("planForm")?.reset();
+    visitRows = [];
+    renderPlanRows();
+  }
+  function renderTaskList(tasks) {
+    return (tasks || []).length
+      ? tasks.map((task) => `• ${esc(task.description)}`).join("<br>")
+      : "Sin tareas previstas";
+  }
+  function taskByPlan(rows) {
+    return rows.map((row) => {
+      const tasks = renderTaskList(row.visit_plan_tasks);
+      const supervisor = row.supervisor_confirmed_at
+        ? `Confirmado · ${new Date(row.supervisor_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
+        : "Pendiente";
+      const cecomState = row.cecom_checkin_at
+        ? `Llegada ${new Date(row.cecom_checkin_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}${row.cecom_checkout_at ? `<br>Salida ${new Date(row.cecom_checkout_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}` : ""}`
+        : "Pendiente";
+      return `<tr>
+        <td>${esc(row.visit_date)}</td><td>${esc(row.store?.name || storeLabel(row.store_id))}</td>
+        <td>${esc(row.coordinator_name || row.operator?.full_name || row.operator?.username || "—")}</td>
+        <td>${tasks}</td><td>${supervisor}</td><td>${cecomState}</td>
+      </tr>`;
+    }).join("");
+  }
+  async function saveWeeklyPlan(event) {
+    event.preventDefault();
+    const monday = $("planWeekStart")?.value;
+    if (!monday || new Date(`${monday}T12:00:00Z`).getUTCDay() !== 1) {
+      return showToast("Selecciona un lunes como inicio de la semana.");
+    }
+    if (!visitRows.length) return showToast("Agrega al menos una visita.");
+    const visits = visitRows.map((row) => ({
+      visit_date: dateFromWeek(row.day),
+      store_id: Number(row.storeId),
+      tasks: row.tasksText.split("\n").map((task) => task.trim()).filter(Boolean),
+    }));
+    if (visits.some((visit) => !visit.store_id || !visit.tasks.length)) {
+      return showToast("Cada visita debe tener una tienda y al menos una tarea prevista.");
+    }
+    const form = event.currentTarget;
+    if (form.dataset.saving) return;
+    form.dataset.saving = "1";
+    try {
+      const { data, error } = await sb.rpc("save_visit_week", {
+        p_week_start: monday,
+        p_visits: visits,
+      });
+      if (error) return showToast(`No se pudo publicar la semana: ${error.message}`);
+      closePlanningForm();
+      showToast(`${data} visita(s) publicadas para supervisores y CECOM.`);
+      await window.loadVisitPlanning?.();
+    } finally {
+      delete form.dataset.saving;
+    }
+  }
+  async function loadVisitPlanning() {
+    const tbody = $("planTable");
+    if (!tbody || !state.profile || !["admin", "coordinator"].includes(state.profile.role)) return;
+    tbody.innerHTML = '<tr><td colspan="6">Cargando agenda…</td></tr>';
+    const { data, error } = await sb
+      .from("visit_plans")
+      .select("id,visit_date,store_id,operator_id,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,store:stores(name),operator:profiles!visit_plans_operator_id_fkey(full_name,username),visit_plan_tasks(description)")
+      .gte("visit_date", dateOffsetISO(todayISO(), -14))
+      .order("visit_date", { ascending: true })
+      .limit(250);
+    if (error) {
+      tbody.innerHTML = `<tr><td colspan="6">Error: ${esc(error.message)}</td></tr>`;
+      $("planMeta").textContent = "Aplica la migración coordinator-visit-workflow.sql en Supabase.";
+      return;
+    }
+    $("planMeta").textContent = `${data.length} visita(s) en agenda.`;
+    tbody.innerHTML = data.length ? taskByPlan(data) : '<tr><td colspan="6">No hay visitas publicadas en este período.</td></tr>';
+  }
+  async function loadSupervisorVisitAlert() {
+    const card = $("visitSupervisorAlert");
+    if (!card || state.profile?.role !== "supervisor" || !state.profile.store_id) return;
+    const { data, error } = await sb
+      .from("visit_plans")
+      .select("id,visit_date,coordinator_name,supervisor_confirmed_at,visit_plan_tasks(description)")
+      .eq("store_id", state.profile.store_id)
+      .eq("visit_date", todayISO())
+      .order("created_at", { ascending: true });
+    if (error) {
+      console.error("No se pudo consultar la visita coordinada de hoy:", error);
+      return;
+    }
+    const visit = data?.[0];
+    if (!visit) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    card.dataset.planId = visit.id;
+    $("visitSupervisorTitle").textContent = visit.coordinator_name || "Coordinador asignado";
+    $("visitSupervisorTasks").innerHTML = renderTaskList(visit.visit_plan_tasks);
+    $("visitSupervisorStatus").textContent = visit.supervisor_confirmed_at
+      ? `Llegada confirmada a las ${new Date(visit.supervisor_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}. CECOM puede validar el ingreso.`
+      : "Confirma cuando el coordinador se presente en la tienda.";
+    $("visitSupervisorConfirm").disabled = Boolean(visit.supervisor_confirmed_at);
+    $("visitSupervisorConfirm").textContent = visit.supervisor_confirmed_at ? "Llegada confirmada" : "Aceptar ingreso / Confirmar llegada";
+  }
+  async function confirmSupervisorVisit() {
+    const button = $("visitSupervisorConfirm");
+    const planId = $("visitSupervisorAlert")?.dataset.planId;
+    if (!planId || !button || button.disabled) return;
+    button.disabled = true;
+    const { error } = await sb.rpc("confirm_supervisor_visit", { p_plan_id: planId });
+    if (error) {
+      button.disabled = false;
+      return showToast(`No se pudo confirmar la llegada: ${error.message}`);
+    }
+    showToast("Llegada del coordinador confirmada.");
+    await loadSupervisorVisitAlert();
+  }
+  async function loadCecomVisitValidation() {
+    const tbody = $("cecomVisitsTable");
+    if (!tbody || state.profile?.role !== "cecom") return;
+    tbody.innerHTML = '<tr><td colspan="8">Cargando visitas…</td></tr>';
+    const today = todayISO();
+    const until = dateOffsetISO(today, 7);
+    const { data, error } = await sb
+      .from("visit_plans")
+      .select("id,visit_date,store_id,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,store:stores(name),visit_plan_tasks(description)")
+      .gte("visit_date", today)
+      .lte("visit_date", until)
+      .order("visit_date", { ascending: true })
+      .limit(250);
+    if (error) {
+      tbody.innerHTML = `<tr><td colspan="8">Error: ${esc(error.message)}</td></tr>`;
+      $("cecomVisitsMeta").textContent = "Aplica la migración coordinator-visit-workflow.sql en Supabase.";
+      return;
+    }
+    $("cecomVisitsMeta").textContent = `${data.length} visita(s) de hoy y los próximos siete días.`;
+    tbody.innerHTML = data.length ? data.map((visit) => {
+      const todayVisit = visit.visit_date === today;
+      const supervisor = visit.supervisor_confirmed_at
+        ? `Confirmado · ${new Date(visit.supervisor_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
+        : "Pendiente";
+      const checkin = visit.cecom_checkin_at
+        ? new Date(visit.cecom_checkin_at).toLocaleString("es-VE")
+        : "Pendiente";
+      const checkout = visit.cecom_checkout_at
+        ? new Date(visit.cecom_checkout_at).toLocaleString("es-VE")
+        : "Pendiente";
+      const canCheckin = todayVisit && visit.supervisor_confirmed_at && !visit.cecom_checkin_at;
+      const canCheckout = todayVisit && visit.cecom_checkin_at && !visit.cecom_checkout_at;
+      const actions = [
+        canCheckin ? `<button class="button button-primary" data-visit-checkin="${esc(visit.id)}">Validar llegada</button>` : "",
+        canCheckout ? `<button class="button button-soft" data-visit-checkout="${esc(visit.id)}">Registrar salida</button>` : "",
+      ].filter(Boolean).join(" ") || "—";
+      return `<tr><td>${esc(visit.visit_date)}</td><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td>
+        <td>${esc(visit.coordinator_name || "—")}</td>
+        <td>${renderTaskList(visit.visit_plan_tasks)}</td><td>${supervisor}</td><td>${checkin}</td><td>${checkout}</td><td>${actions}</td></tr>`;
+    }).join("") : '<tr><td colspan="8">No hay visitas en este período.</td></tr>';
+  }
+  async function validateCecomVisit(button, rpcName) {
+    const id = button.dataset.visitCheckin || button.dataset.visitCheckout;
+    button.disabled = true;
+    const { error } = await sb.rpc(rpcName, { p_plan_id: id });
+    if (error) {
+      button.disabled = false;
+      return showToast(`No se pudo registrar la validación: ${error.message}`);
+    }
+    showToast(rpcName === "validate_visit_checkin" ? "Llegada validada con la confirmación del supervisor." : "Salida del coordinador registrada.");
+    await loadCecomVisitValidation();
+    if (rpcName === "validate_visit_checkin") await window.loadCoordinatorVisitPanel?.();
+  }
+  async function loadCoordinatorVisitPanel() {
+    const tbody = $("coordTodayVisits");
+    if (!tbody || !["admin", "coordinator"].includes(state.profile?.role)) return;
+    tbody.innerHTML = '<tr><td colspan="5">Cargando agenda de hoy…</td></tr>';
+    const { data, error } = await sb
+      .from("visit_plans")
+      .select("id,visit_date,store_id,operator_id,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,store:stores(name),visit_plan_tasks(description)")
+      .eq("visit_date", todayISO())
+      .order("created_at", { ascending: true });
+    if (error) {
+      tbody.innerHTML = `<tr><td colspan="5">Error: ${esc(error.message)}</td></tr>`;
+      $("coordTodayMeta").textContent = "No se pudo consultar el flujo de visitas.";
+      return;
+    }
+    const ownVisits = state.profile.role === "coordinator"
+      ? data.filter((visit) => String(visit.operator_id) === String(state.profile.id))
+      : data;
+    $("coordTodayMeta").textContent = `${ownVisits.length} visita(s) para hoy.`;
+    tbody.innerHTML = ownVisits.length ? ownVisits.map((visit) => {
+      const checkin = visit.cecom_checkin_at
+        ? `Validado ${new Date(visit.cecom_checkin_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
+        : "Pendiente CECOM";
+      const manage = state.profile.role === "coordinator"
+        && String(visit.operator_id) === String(state.profile.id)
+        && visit.cecom_checkin_at && !visit.cecom_checkout_at
+        ? `<button class="button button-soft" data-manage-visit="${esc(visit.id)}">Gestionar día</button>`
+        : "Disponible después del check-in CECOM";
+      return `<tr><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td><td>${renderTaskList(visit.visit_plan_tasks)}</td>
+        <td>${visit.supervisor_confirmed_at ? "Confirmada" : "Pendiente"}</td><td>${checkin}</td><td>${manage}</td></tr>`;
+    }).join("") : '<tr><td colspan="5">No hay visitas programadas para hoy.</td></tr>';
+  }
+  async function loadDailyTasks(planId) {
+    const panel = $("coordTaskPanel");
+    const tbody = $("coordDailyTasks");
+    if (!panel || !tbody) return;
+    selectedPlanId = planId;
+    panel.hidden = false;
+    const plan = await sb.from("visit_plans")
+      .select("id,store:stores(name),visit_date")
+      .eq("id", planId)
+      .maybeSingle();
+    if (plan.error || !plan.data) {
+      return showToast(`No se pudo abrir la gestión: ${plan.error?.message || "visita no disponible"}`);
+    }
+    $("coordTaskTitle").textContent = `Gestión del día · ${plan.data.store?.name || "Tienda"} · ${plan.data.visit_date}`;
+    const { data, error } = await sb.from("visit_daily_tasks")
+      .select("id,description,observations,status")
+      .eq("plan_id", planId)
+      .order("created_at", { ascending: true });
+    if (error) {
+      tbody.innerHTML = `<tr><td colspan="4">Error: ${esc(error.message)}</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = data.length ? data.map((task) => `
+      <tr data-daily-task="${esc(task.id)}">
+        <td><input data-task-field="description" maxlength="500" value="${esc(task.description)}" aria-label="Descripción de gestión" /></td>
+        <td><textarea data-task-field="observations" maxlength="2000" aria-label="Observaciones">${esc(task.observations)}</textarea></td>
+        <td><select data-task-field="status" aria-label="Estado obligatorio">${TASK_STATES.map((status) =>
+          `<option ${task.status === status ? "selected" : ""}>${status}</option>`
+        ).join("")}</select></td>
+        <td><button class="button button-soft" type="button" data-save-daily-task="${esc(task.id)}">Guardar</button></td>
+      </tr>
+    `).join("") : '<tr><td colspan="4">Aún no hay tareas cargadas. Agrega la gestión realizada.</td></tr>';
+  }
+  async function saveDailyTask(button) {
+    const row = button.closest("tr[data-daily-task]");
+    if (!row) return;
+    const fields = Object.fromEntries([...row.querySelectorAll("[data-task-field]")].map((input) => [input.dataset.taskField, input.value.trim()]));
+    if (!fields.description || !TASK_STATES.includes(fields.status)) return showToast("La descripción y el estado son obligatorios.");
+    button.disabled = true;
+    const { error } = await sb.from("visit_daily_tasks")
+      .update({ ...fields, updated_at: new Date().toISOString() })
+      .eq("id", row.dataset.dailyTask);
+    button.disabled = false;
+    if (error) return showToast(`No se pudo guardar la gestión: ${error.message}`);
+    showToast("Gestión actualizada.");
+  }
+  async function addDailyTask(event) {
+    event.preventDefault();
+    if (!selectedPlanId) return showToast("Selecciona una visita con llegada validada.");
+    const description = $("coordTaskDescription").value.trim();
+    if (!description) return showToast("Escribe la descripción de la gestión.");
+    const { error } = await sb.from("visit_daily_tasks").insert({
+      plan_id: selectedPlanId,
+      description,
+      observations: $("coordTaskObservations").value.trim(),
+      status: $("coordTaskStatus").value,
+      created_by: state.profile.id,
+    });
+    if (error) return showToast(`No se pudo agregar la gestión: ${error.message}`);
+    $("coordTaskForm").reset();
+    await loadDailyTasks(selectedPlanId);
+  }
+  function bindVisitWorkflow() {
+    $("planNewBtn")?.addEventListener("click", openPlanningForm);
+    $("planCancelBtn")?.addEventListener("click", closePlanningForm);
+    $("planAddVisitRow")?.addEventListener("click", () => addPlanningRow());
+    $("planVisitRows")?.addEventListener("input", (event) => {
+      const input = event.target.closest(".visit-row-input");
+      if (input) visitRows[Number(input.dataset.index)][input.dataset.field] = input.value;
+    });
+    $("planVisitRows")?.addEventListener("change", (event) => {
+      const input = event.target.closest(".visit-row-input");
+      if (!input) return;
+      visitRows[Number(input.dataset.index)][input.dataset.field] = input.value;
+      renderPlanRows();
+    });
+    $("planVisitRows")?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-remove-visit]");
+      if (!button) return;
+      visitRows.splice(Number(button.dataset.removeVisit), 1);
+      renderPlanRows();
+    });
+    $("planForm")?.addEventListener("submit", saveWeeklyPlan);
+    $("planWeekStart")?.addEventListener("change", renderPlanRows);
+    $("planRefresh")?.addEventListener("click", loadVisitPlanning);
+    $("coordPanelRefresh")?.addEventListener("click", loadCoordinatorVisitPanel);
+    $("cecomVisitsRefresh")?.addEventListener("click", loadCecomVisitValidation);
+    $("visitSupervisorConfirm")?.addEventListener("click", confirmSupervisorVisit);
+    $("cecomVisitsTable")?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-visit-checkin], [data-visit-checkout]");
+      if (!button) return;
+      validateCecomVisit(button, button.dataset.visitCheckin ? "validate_visit_checkin" : "validate_visit_checkout");
+    });
+    $("coordTodayVisits")?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-manage-visit]");
+      if (button) loadDailyTasks(button.dataset.manageVisit);
+    });
+    $("coordDailyTasks")?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-save-daily-task]");
+      if (button) saveDailyTask(button);
+    });
+    $("coordTaskForm")?.addEventListener("submit", addDailyTask);
+  }
+  bindVisitWorkflow();
+  window.loadVisitPlanning = loadVisitPlanning;
+  window.loadSupervisorVisitAlert = loadSupervisorVisitAlert;
+  window.loadCecomVisitValidation = loadCecomVisitValidation;
+  window.loadCoordinatorVisitPanel = loadCoordinatorVisitPanel;
+  window.subscribeVisitWorkflow = () => {
+    if (state.visitWorkflowChannel || !state.profile?.id) return;
+    state.visitWorkflowChannel = sb
+      .channel(`visit-workflow-${state.profile.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "visit_plans" }, () => {
+        const activePage = document.querySelector(".page.active")?.id;
+        if (state.profile?.role === "supervisor" && activePage === "page-dashboard") loadSupervisorVisitAlert();
+        if (state.profile?.role === "cecom" && activePage === "page-visitas-cecom") loadCecomVisitValidation();
+        if (["admin", "coordinator"].includes(state.profile?.role)) {
+          if (activePage === "page-panel-coordinador") loadCoordinatorVisitPanel();
+          if (activePage === "page-planificacion") loadVisitPlanning();
+        }
+      })
+      .subscribe();
+  };
+  window.refreshSupervisorVisitAlert = loadSupervisorVisitAlert;
 })();
 
 /* MÓDULO: DESGLOSE DE PRODUCTOS EN CONTROL FINAL */
