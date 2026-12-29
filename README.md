@@ -30,7 +30,7 @@ Después de aplicar la configuración base de RLS:
 
 1. Ejecuta `supabase/admin-management.sql` para permitir que solo el administrador cambie el nombre y la región de una tienda. Los roles con permiso conservan la edición de capacidades según las políticas existentes.
 2. Despliega el código de `supabase/functions/manage-users/index.ts` como Edge Function `manage-users` (por ejemplo, con `supabase functions deploy manage-users`).
-3. Configura `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` como secretos de la función en Supabase. La clave `service_role` nunca debe agregarse a `app.js` ni publicarse en Netlify.
+3. Configura `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` como secretos de la función en Supabase. La clave `service_role` nunca debe agregarse a `app.js` ni publicarse en Vercel.
 
 La función permite que el administrador edite el nombre, rol, región/tienda y estado de cuentas subordinadas. El nombre de usuario no se modifica desde la interfaz.
 
