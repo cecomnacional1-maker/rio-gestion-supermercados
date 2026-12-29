@@ -132,6 +132,11 @@
               <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><polyline points="2,15 7,9 11,12 15,6 18,8"/><polyline points="14,6 18,6 18,10"/></svg></span>
               Afluencia de clientes
             </button>
+            <button class="nav-link" data-page="notificaciones" data-nav-group="principal">
+              <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M15 7a5 5 0 0 0-10 0c0 6-2 6-2 8h14c0-2-2-2-2-8M8 18h4"/></svg></span>
+              Centro de notificaciones
+              <span class="nav-badge" id="notificationUnreadBadge" hidden>0</span>
+            </button>
 
             <div class="sidebar-group-label" data-nav-group="operacion">Operación diaria</div>
 
@@ -247,7 +252,7 @@
             <article class="panel visit-supervisor-alert" id="visitSupervisorAlert" hidden>
               <div class="panel-heading">
                 <div><p class="eyebrow">VISITA PROGRAMADA PARA HOY</p><h2 id="visitSupervisorTitle"></h2><p id="visitSupervisorTasks"></p></div>
-                <button class="button button-primary" id="visitSupervisorConfirm" type="button">Aceptar ingreso / Confirmar llegada</button>
+                <div class="visit-supervisor-actions"><button class="button button-primary" id="visitSupervisorConfirm" type="button">Aceptar ingreso / Confirmar llegada</button><button class="button button-soft" id="visitSupervisorCheckoutConfirm" type="button" hidden>Confirmar salida</button></div>
               </div>
               <p class="visit-workflow-message" id="visitSupervisorStatus" aria-live="polite"></p>
             </article>
@@ -326,6 +331,28 @@
             </article>
           </section>
 
+          <section class="page" id="page-notificaciones">
+            <div class="page-heading">
+              <div><p class="eyebrow">AVISOS Y RECORDATORIOS</p><h1>Centro de notificaciones</h1><p class="subtitle">Avisos de visitas y tramos de conteo; activa las notificaciones del sistema si tu navegador lo permite.</p></div>
+              <button class="button button-soft" id="notificationPermissionBtn" type="button">Activar avisos del sistema</button>
+            </div>
+            <article class="panel">
+              <div class="panel-heading"><div><h2>Preferencias de avisos</h2><p>El sonido es opcional y los horarios de conteo se guardan en este dispositivo.</p></div></div>
+              <label class="notification-toggle"><input id="notificationSoundEnabled" type="checkbox" /> Reproducir alarma cuando llegue un aviso nuevo</label>
+              <div id="countReminderSettings" class="notification-reminder-grid">
+                <label class="field-label">TRAMO 1<input type="time" data-count-reminder="0" /></label>
+                <label class="field-label">TRAMO 2<input type="time" data-count-reminder="1" /></label>
+                <label class="field-label">TRAMO 3<input type="time" data-count-reminder="2" /></label>
+                <label class="field-label">TRAMO 4<input type="time" data-count-reminder="3" /></label>
+              </div>
+              <p class="notification-push-note">Los avisos del sistema se muestran mientras la aplicación esté abierta. Para recibir Web Push con la aplicación cerrada hace falta configurar un servicio de envío y sus claves VAPID.</p>
+            </article>
+            <article class="panel" style="margin-top:16px">
+              <div class="panel-heading"><div><h2>Avisos recientes</h2><p id="notificationCenterMeta">Cargando avisos…</p></div><button class="button button-soft" id="notificationMarkAllRead" type="button">Marcar todos como leídos</button></div>
+              <div id="notificationCenterList" class="notification-center-list"><p class="history-notice">Consultando avisos…</p></div>
+            </article>
+          </section>
+
           <section class="page" id="page-registros">
             <div class="page-heading">
               <div><p class="eyebrow" id="activeTemplateEyebrow">FORMULARIOS OPERATIVOS · SUPABASE</p><h1 id="activeTemplateTitle">Conteo de Clientes (Afluencia)</h1><p class="subtitle" id="activeTemplateMeta">Código: CLI-CNT · Categoría: Operaciones</p></div>
@@ -340,6 +367,15 @@
               <article class="panel">
                 <form id="dynamicFormSubmission">
                   <label class="field-label">TIENDA<select id="dynStoreSelect" required></select></label>
+                  <div id="countBlockControls" class="count-block-controls" hidden>
+                    <label class="field-label">TRAMO A REGISTRAR
+                      <select id="countBlockSelect">
+                        <option value="0">Tramo 1</option><option value="1">Tramo 2</option>
+                        <option value="2">Tramo 3</option><option value="3">Tramo 4</option>
+                      </select>
+                    </label>
+                    <p id="countBlockHint" class="history-notice" aria-live="polite"></p>
+                  </div>
                   <div id="dynamicFormFields"></div>
                   <div id="currentFolioWrap" style="display:none;margin-bottom:12px" aria-live="polite">
                     <span class="folio-badge">📋 Folio: <span id="currentFolio">—</span></span>
@@ -403,14 +439,6 @@
                   <label class="field-label">TIENDA<select id="cfStore" required></select></label>
                   <div class="schedule-time-fields">
                     <label class="field-label">FECHA<input id="cfDate" type="date" required /></label>
-                    <label class="field-label">TIPO DE CIERRE
-                      <select id="cfCloseType" required>
-                        <option value="Cierre de jornada">Cierre de jornada</option>
-                        <option value="Retención en caja">Retención en caja</option>
-                        <option value="Recuperación PCP">Recuperación PCP</option>
-                        <option value="Conciliación final">Conciliación final</option>
-                      </select>
-                    </label>
                   </div>
                   <div class="schedule-time-fields">
                     <label class="field-label">MONTO RECUPERADO (Bs)<input id="cfBs" type="number" min="0" step="0.01" value="0" required /></label>
@@ -445,14 +473,13 @@
                     <thead>
                       <tr>
                         <th>Tienda</th>
-                        <th>Cierre</th>
                         <th>Monto (Bs)</th>
                         <th>Tasa BCV</th>
                         <th>Equiv. ($)</th>
                       </tr>
                     </thead>
                     <tbody id="controlFinalTable">
-                      <tr><td colspan="5">Sin registros aún.</td></tr>
+                      <tr><td colspan="4">Sin registros aún.</td></tr>
                     </tbody>
                   </table>
                 </div>
@@ -487,6 +514,7 @@
                     <label class="field-label">N° DE ARQUEO<input id="arqNumero" type="text" placeholder="Ej. ARQ-2026-0104" required /></label>
                     <label class="field-label">CAJA / REF. PAGO MÓVIL<input id="arqRef" type="text" placeholder="Ej. CAJA-01 / PM-8841" required /></label>
                   </div>
+                  <label class="field-label">NÚMERO DE FACTURA<input id="arqInvoiceNumber" type="text" maxlength="100" placeholder="Ej. F-00123456" /></label>
                   <div class="schedule-time-fields">
                     <label class="field-label">MONTO RECIBIDO ($)<input id="arqInitUsd" type="number" min="0" step="0.01" value="0" required /></label>
                     <label class="field-label">MONTO RECIBIDO (Bs)<input id="arqInitBs" type="number" min="0" step="0.01" value="0" required /></label>
@@ -517,7 +545,7 @@
                 <div class="panel-heading"><div><h2>Arqueos en visual e historial</h2><p>Últimos 30 registros</p></div></div>
                 <div class="table-scroll">
                   <table>
-                    <thead><tr><th>N° Arqueo</th><th>Tienda</th><th>Recibido</th><th>Visual</th><th>Usuario</th><th>Estado</th></tr></thead>
+                    <thead><tr><th>N° Arqueo</th><th>Factura</th><th>Tienda</th><th>Recibido</th><th>Visual</th><th>Usuario</th><th>Estado</th></tr></thead>
                     <tbody id="arqueosHistoryTable"></tbody>
                   </table>
                 </div>
@@ -854,7 +882,7 @@
             </div>
             <article class="panel">
               <div class="panel-heading"><div><h2>Visitas programadas</h2><p id="cecomVisitsMeta">Solo CECOM Nacional puede registrar las validaciones.</p></div></div>
-              <div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Tienda</th><th>Coordinador</th><th>Tareas previstas</th><th>Supervisor</th><th>Llegada CECOM</th><th>Salida CECOM</th><th>Acciones</th></tr></thead><tbody id="cecomVisitsTable"><tr><td colspan="8">Cargando…</td></tr></tbody></table></div>
+              <div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Tienda</th><th>Coordinador</th><th>Tareas previstas</th><th>Llegada Supervisor</th><th>Llegada CECOM</th><th>Salida CECOM</th><th>Salida Supervisor</th><th>Acciones</th></tr></thead><tbody id="cecomVisitsTable"><tr><td colspan="9">Cargando…</td></tr></tbody></table></div>
             </article>
           </section>
 
@@ -871,7 +899,7 @@
               <div class="panel-heading"><div><h2>Agenda semanal</h2><p>Agrega una fila por cada sucursal a visitar. La lista se publica de forma atómica.</p></div></div>
               <form id="planForm">
                 <label class="field-label" style="max-width:320px">LUNES DE LA SEMANA<input type="date" id="planWeekStart" required /></label>
-                <div class="table-scroll" style="margin-top:14px"><table><thead><tr><th>Día</th><th>Tienda</th><th>Tareas / objetivos previstos (una por línea)</th><th></th></tr></thead><tbody id="planVisitRows"></tbody></table></div>
+                <div id="planVisitRows" class="visit-planning-list" style="margin-top:14px"></div>
                 <button class="button button-soft" type="button" id="planAddVisitRow" style="margin-top:12px">+ Agregar visita</button>
                 <div style="margin-top:16px;display:flex;gap:10px">
                   <button class="button button-primary" type="submit">Publicar semana</button>
@@ -881,7 +909,7 @@
             </article>
             <article class="panel" style="margin-top:16px">
               <div class="panel-heading"><div><h2>Agenda regional publicada</h2><p id="planMeta">Cargando visitas…</p></div><button class="button button-soft" id="planRefresh" type="button">Actualizar</button></div>
-              <div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Tienda</th><th>Coordinador</th><th>Tareas previstas</th><th>Confirmación supervisor</th><th>Llegada / salida</th></tr></thead><tbody id="planTable"></tbody></table></div>
+              <div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Tienda</th><th>Coordinador</th><th>Tareas previstas</th><th>Confirmación supervisor</th><th>Llegada / salida CECOM</th><th>Salida Supervisor</th></tr></thead><tbody id="planTable"></tbody></table></div>
             </article>
           </section>
 
@@ -1115,10 +1143,10 @@
             </article>
             <article class="panel history-clear-panel" id="clearOperationalDataPanel" style="display:none">
               <div>
-                <h2>Limpiar registros operativos</h2>
-                <p>Retira formularios, gasoil, alertas, arqueos, valijas, rondas y avisos de preapertura/apertura/cierre de los módulos activos, y guarda una copia restaurable. Conserva usuarios, tiendas, regiones, permisos y horarios.</p>
+                <h2>Reiniciar datos del piloto</h2>
+                <p>Elimina los registros operativos y de visitas de prueba. Conserva cuentas, tiendas, regiones, permisos y horarios. Esta acción es permanente.</p>
               </div>
-              <button class="button button-danger" id="clearOperationalDataBtn" type="button">Archivar y limpiar registros</button>
+              <button class="button button-danger" id="clearOperationalDataBtn" type="button">Reiniciar datos / Empezar desde 0</button>
             </article>
             <article class="panel history-archive-panel" id="operationalArchivesPanel" style="display:none">
               <div class="panel-heading">
@@ -1138,7 +1166,20 @@
       </div>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <dialog class="pilot-reset-dialog" id="pilotResetDialog" aria-labelledby="pilotResetTitle">
+      <form method="dialog" id="pilotResetForm">
+        <h2 id="pilotResetTitle">Reiniciar datos del piloto</h2>
+        <p>Se eliminarán los registros operativos y las visitas de prueba de todas las tiendas. No se puede deshacer.</p>
+        <label class="field-label">ESCRIBE ACEPTAR PARA HABILITAR EL REINICIO
+          <input id="pilotResetConfirmation" autocomplete="off" />
+        </label>
+        <div class="pilot-reset-actions">
+          <button class="button button-soft" value="cancel">Cancelar</button>
+          <button class="button button-danger" id="pilotResetConfirmBtn" value="confirm" disabled>Reiniciar datos</button>
+        </div>
+      </form>
+    </dialog>
     <script src="./vendor/supabase.js"></script>
-    <script charset="utf-8" src="./app.js?v=66"></script>
+    <script charset="utf-8" src="./app.js?v=67"></script>
   </body>
 </html>
