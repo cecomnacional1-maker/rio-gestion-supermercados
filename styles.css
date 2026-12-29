@@ -663,3 +663,35 @@ tbody tr:hover td { background: color-mix(in srgb, var(--mint) 75%, #fff); }
 .actividades-table td { padding:8px 10px;border-bottom:1px solid #edf1f0;vertical-align:middle; }
 .actividades-table tbody tr:last-child td { border-bottom:none; }
 .actividades-table tbody tr:hover td { background:color-mix(in srgb,var(--mint) 50%,#fff); }
+
+.visit-planning-list { display:grid;gap:12px; }
+.visit-plan-entry { display:grid;grid-template-columns:minmax(150px,.8fr) minmax(180px,1fr) minmax(260px,2fr) auto;align-items:end;gap:14px;padding:16px;border:1px solid var(--line);border-radius:14px;background:#fff; }
+.visit-plan-tasks-field textarea { min-height:94px; }
+.visit-supervisor-actions { display:flex;flex-wrap:wrap;gap:8px; }
+.notification-toggle { display:flex;align-items:center;gap:9px;margin:12px 0 16px;color:var(--ink);font-size:13px;font-weight:600; }
+.notification-toggle input { width:16px;height:16px;accent-color:var(--teal); }
+.notification-reminder-grid { display:grid;grid-template-columns:repeat(4,minmax(130px,1fr));gap:12px;max-width:760px; }
+.notification-push-note { margin:14px 0 0;color:var(--muted);font-size:12px;line-height:1.55; }
+.notification-center-list { display:grid;gap:10px; }
+.notification-center-item { padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#fff; }
+.notification-center-item.is-unread { border-left:4px solid var(--teal);background:var(--mint); }
+.notification-center-item strong { display:block;color:var(--deep);font-size:13px; }
+.notification-center-item p { margin:5px 0;color:var(--ink);font-size:12px; }
+.notification-center-item small { color:var(--muted);font-size:10px; }
+.nav-badge { min-width:19px;height:19px;display:inline-grid;place-items:center;margin-left:auto;padding:0 5px;border-radius:20px;background:#c84f43;color:#fff;font-size:10px;font-weight:700; }
+.count-block-controls { margin:14px 0; }
+.pilot-reset-dialog { width:min(520px,calc(100vw - 32px));padding:24px;border:0;border-radius:18px;box-shadow:0 20px 70px #102f3a55;color:var(--ink); }
+.pilot-reset-dialog::backdrop { background:#122d38a8; }
+.pilot-reset-dialog h2 { margin:0 0 9px;color:var(--deep); }
+.pilot-reset-dialog p { margin:0 0 18px;line-height:1.55; }
+.pilot-reset-actions { display:flex;justify-content:flex-end;gap:10px;margin-top:18px; }
+@media (max-width:900px) {
+  .visit-plan-entry { grid-template-columns:1fr 1fr; }
+  .visit-plan-tasks-field { grid-column:1/-1; }
+}
+@media (max-width:560px) {
+  .visit-plan-entry,.notification-reminder-grid { grid-template-columns:1fr; }
+  .visit-plan-tasks-field { grid-column:auto; }
+  .pilot-reset-actions { flex-direction:column-reverse; }
+  .pilot-reset-actions .button { width:100%; }
+}
