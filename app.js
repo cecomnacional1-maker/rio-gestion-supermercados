@@ -5479,13 +5479,39 @@ function bindEvents() {
           if (actorFieldPattern.test(key)) answers[key] = getActorName();
         });
 
-        const { error } = await sb.from("form_submissions").insert({
+        // Fotos ya subidas a Storage (rutas en buckets privados).
+        if (tpl.code === "HUR-REG") answers.hur_fotos = window._uploadedFotoUrls?.hurFotoInvolucrado || [];
+        if (tpl.code === "CON-REG") answers.con_fotos = window._uploadedFotoUrls?.conFotoAveria || [];
+
+        // Foliado: se genera ANTES del insert para persistirlo en el registro
+        // (requiere new_modules.sql; la columna folio requiere add_folio_column.sql).
+        let folioData = null;
+        if (["HUR-REG", "CON-REG"].includes(tpl.code)) {
+          try {
+            const { data: f, error: folioErr } = await sb.rpc("generate_folio", { p_store_id: storeId });
+            if (folioErr) console.warn("No se pudo generar el folio:", folioErr.message);
+            else folioData = f || null;
+          } catch (folioEx) {
+            console.warn("No se pudo generar el folio:", folioEx);
+          }
+          if (folioData) answers.folio = folioData; // copia en answers_json (funciona sin la columna)
+        }
+
+        const payload = {
           template_id: tpl.id,
           store_id: storeId,
           submitted_by: state.profile?.id || state.user?.id || null,
           status: "enviado",
           answers_json: answers,
-        });
+        };
+        if (folioData) payload.folio = folioData;
+        let { error } = await sb.from("form_submissions").insert(payload);
+        // Si aún no se ejecutó add_folio_column.sql, reintenta sin la columna folio.
+        if (error && folioData && /folio/i.test(error.message || "")) {
+          console.warn("Columna folio no disponible, se guarda solo en answers_json:", error.message);
+          delete payload.folio;
+          ({ error } = await sb.from("form_submissions").insert(payload));
+        }
 
         if (error) {
           setStatusNotice("Error guardando reporte: " + error.message, true);
@@ -5496,26 +5522,16 @@ function bindEvents() {
         showToast(`Reporte ${tpl.code} guardado.`);
         setStatusNotice(`Último envío guardado en ${tpl.code}.`);
 
-        // Foliado automático (requiere supabase/migrations/new_modules.sql ejecutado).
-        // El folio se muestra pero no se guarda en el registro.
-        if (["HUR-REG", "CON-REG"].includes(tpl.code)) {
-          try {
-            const { data: folioData, error: folioErr } = await sb.rpc("generate_folio", { p_store_id: storeId });
-            if (folioErr) {
-              console.warn("No se pudo generar el folio:", folioErr.message);
-            } else if (folioData) {
-              showToast(`Folio generado: ${folioData}`);
-              const folioEl = document.getElementById("currentFolio");
-              if (folioEl) {
-                folioEl.textContent = folioData;
-                folioEl.style.display = "";
-              }
-            }
-          } catch (folioEx) {
-            console.warn("No se pudo generar el folio:", folioEx);
-          }
+        if (folioData) {
+          showToast(`Folio generado: ${folioData}`);
+          const folioWrap = document.getElementById("currentFolioWrap");
+          const folioEl = document.getElementById("currentFolio");
+          if (folioEl) folioEl.textContent = folioData;
+          if (folioWrap) folioWrap.style.display = "";
         }
 
+        window._uploadedFotoUrls.hurFotoInvolucrado = [];
+        window._uploadedFotoUrls.conFotoAveria = [];
         form.reset();
         form.querySelectorAll(".foto-preview-grid").forEach((g) => { g.innerHTML = ""; });
         const medidasWrap = document.getElementById("hurMedidasWrap");
@@ -5913,22 +5929,64 @@ document.addEventListener("change", (e) => {
   if (wrap) wrap.style.display = e.target.value === "desviado" ? "" : "none";
 });
 
-/* PREVIEW GENÉRICO DE FOTOS: cualquier input file con data-foto-preview="<id>" */
-document.addEventListener("change", (e) => {
+/* ════════════════════════════════════════════
+   MÓDULO: FOTO UPLOAD — Preview + Supabase Storage
+   (requiere supabase/migrations/storage_buckets.sql)
+   ════════════════════════════════════════════ */
+// Map: inputId → [{bucket, path}, …] de fotos ya subidas (buckets privados: se guarda la ruta, no URL pública)
+window._uploadedFotoUrls = window._uploadedFotoUrls || {};
+
+const FOTO_BUCKETS = {
+  hurFotoInvolucrado: "fotos-hurtos",
+  conFotoAveria: "fotos-averias",
+};
+const FOTO_EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+document.addEventListener("change", async (e) => {
   const input = e.target;
   const previewId = input?.dataset?.fotoPreview;
   if (!previewId || input.type !== "file") return;
-  const grid = $(previewId);
-  if (!grid) return;
-  grid.querySelectorAll("img").forEach((img) => URL.revokeObjectURL(img.src));
-  grid.innerHTML = "";
-  [...(input.files || [])]
-    .filter((f) => f.type.startsWith("image/"))
-    .slice(0, 5)
-    .forEach((file) => {
+  const grid = document.getElementById(previewId);
+  const files = [...(input.files || [])].filter((f) => f.type.startsWith("image/")).slice(0, 5);
+  window._uploadedFotoUrls[input.id] = [];
+  if (grid) {
+    grid.querySelectorAll("img").forEach((img) => URL.revokeObjectURL(img.src));
+    grid.innerHTML = files
+      .map(() => '<div style="width:80px;height:80px;border-radius:8px;background:#edf1f0;display:flex;align-items:center;justify-content:center;font-size:20px">⏳</div>')
+      .join("");
+  }
+  if (!files.length) return;
+
+  const bucket = FOTO_BUCKETS[input.id];
+  const uploaded = [];
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const ext = FOTO_EXT[file.type] || (file.name.split(".").pop() || "jpg").toLowerCase();
+    const path = `${state.profile?.id || state.user?.id || "anon"}/${Date.now()}_${i}.${ext}`;
+    if (bucket && sb) {
+      try {
+        const { error } = await sb.storage.from(bucket).upload(path, file, { upsert: false, contentType: file.type });
+        if (error) console.warn(`[foto-upload] Error subiendo ${file.name}:`, error.message);
+        else uploaded.push({ bucket, path });
+      } catch (err) {
+        console.warn("[foto-upload] Excepción:", err?.message || err);
+      }
+    }
+    if (grid && grid.children[i]) {
       const img = document.createElement("img");
       img.src = URL.createObjectURL(file);
       img.alt = "Vista previa";
-      grid.appendChild(img);
-    });
+      img.style.cssText = "width:80px;height:80px;object-fit:cover;border-radius:8px;border:1.5px solid #d8e3e6";
+      grid.replaceChild(img, grid.children[i]);
+    }
+  }
+
+  window._uploadedFotoUrls[input.id] = uploaded;
+  if (bucket) {
+    showToast(
+      uploaded.length === files.length
+        ? `${uploaded.length} foto(s) subida(s) correctamente.`
+        : `${uploaded.length}/${files.length} fotos subidas (revisa la consola para errores).`
+    );
+  }
 });
