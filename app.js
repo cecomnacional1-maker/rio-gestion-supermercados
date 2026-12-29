@@ -30,6 +30,10 @@ const state = {
   operationEventChannel: null,
   operationNotificationChannel: null,
   operationNotifications: [],
+  userNotifications: [],
+  notificationChannel: null,
+  notificationReminderTimer: null,
+  localNotifications: [],
   visitWorkflowChannel: null,
   afluenciaGroup: "day",
   afluenciaCsvRows: [],
@@ -57,7 +61,7 @@ const FORMAT_META = {
   "CLI-CNT": {
     eyebrow: "AFUENCIA · CORTES MILITARES",
     title: "Conteo de clientes",
-    subtitle: "Registro por franjas (12:00, 15:00, 18:00, 22:00 y 00:00 opcional).",
+    subtitle: "Registra de forma independiente los cuatro tramos del día, en el horario configurado.",
     summaryTitle: "Conteo por tienda",
   },
   "HUR-REG": {
@@ -191,6 +195,175 @@ function showToast(msg) {
   setTimeout(() => el.classList.remove("show"), 3200);
 }
 
+function playNotificationAlarm() {
+  if (localStorage.getItem("rio_notification_sound") !== "true") return;
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    state.audioCtx ||= new AudioContextClass();
+    const oscillator = state.audioCtx.createOscillator();
+    const gain = state.audioCtx.createGain();
+    oscillator.frequency.value = 740;
+    gain.gain.value = 0.045;
+    oscillator.connect(gain);
+    gain.connect(state.audioCtx.destination);
+    oscillator.start();
+    oscillator.stop(state.audioCtx.currentTime + 0.22);
+  } catch (error) {
+    console.warn("No se pudo reproducir la alarma de notificación:", error);
+  }
+}
+
+function showSystemNotification(title, body) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  try {
+    new Notification(title, { body, tag: "rio-gestion-notification" });
+  } catch (error) {
+    console.warn("No se pudo mostrar la notificación del sistema:", error);
+  }
+}
+
+function renderNotificationCenter() {
+  const list = $("notificationCenterList");
+  if (!list) return;
+  const entries = [...state.localNotifications, ...state.userNotifications];
+  const unread = state.userNotifications.filter((item) => !item.read_at).length;
+  const badge = $("notificationUnreadBadge");
+  if (badge) {
+    badge.hidden = unread === 0;
+    badge.textContent = String(unread);
+  }
+  $("notificationCenterMeta").textContent = `${entries.length} aviso(s); ${unread} sin leer.`;
+  if (!entries.length) {
+    list.innerHTML = '<p class="history-notice">No hay avisos recientes.</p>';
+    return;
+  }
+  list.replaceChildren();
+  entries.forEach((item) => {
+    const article = document.createElement("article");
+    article.className = `notification-center-item${item.read_at ? "" : " is-unread"}`;
+    const title = document.createElement("strong");
+    title.textContent = item.title || "Aviso";
+    const message = document.createElement("p");
+    message.textContent = item.message || "";
+    const date = document.createElement("small");
+    date.textContent = new Date(item.created_at || Date.now()).toLocaleString("es-VE");
+    article.append(title, message, date);
+    list.append(article);
+  });
+}
+
+async function loadNotificationCenter() {
+  if (!state.profile?.id) return;
+  const { data, error } = await sb.from("user_notifications")
+    .select("id,type,title,message,metadata,created_at,read_at")
+    .eq("user_id", state.profile.id)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) {
+    $("notificationCenterMeta").textContent = `No se pudieron cargar los avisos: ${error.message}`;
+    return;
+  }
+  state.userNotifications = data || [];
+  renderNotificationCenter();
+}
+
+function subscribeUserNotifications() {
+  if (!state.profile?.id || state.notificationChannel) return;
+  state.notificationChannel = sb.channel(`user-notifications-${state.profile.id}`)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "user_notifications",
+      filter: `user_id=eq.${state.profile.id}`,
+    }, (payload) => {
+      const notice = payload.new;
+      state.userNotifications.unshift(notice);
+      state.userNotifications = state.userNotifications.slice(0, 100);
+      renderNotificationCenter();
+      playNotificationAlarm();
+      showSystemNotification(notice.title, notice.message);
+    })
+    .subscribe();
+}
+
+async function checkCountReminders() {
+  if (!["operator", "supervisor"].includes(state.profile?.role) || !state.profile.store_id) return;
+  const now = new Date();
+  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const settings = Array.from(document.querySelectorAll("[data-count-reminder]"));
+  const due = settings.filter((input) => input.value === time);
+  if (!due.length) return;
+  const today = todayISO();
+  for (const input of due) {
+    const index = Number(input.dataset.countReminder);
+    const sentKey = `rio_count_reminder_${state.profile.id}_${today}_${index}`;
+    if (localStorage.getItem(sentKey)) continue;
+    const { data: template, error: templateError } = await sb.from("form_templates")
+      .select("id").eq("code", "CLI-CNT").maybeSingle();
+    if (templateError || !template?.id) {
+      console.warn("No se pudo comprobar el recordatorio de conteo:", templateError);
+      continue;
+    }
+    const { data: reports, error } = await sb.from("form_submissions")
+      .select("answers_json")
+      .eq("template_id", template.id)
+      .eq("store_id", state.profile.store_id)
+      .gte("submitted_at", new Date(`${today}T00:00:00`).toISOString())
+      .lte("submitted_at", new Date(`${today}T23:59:59.999`).toISOString())
+      .order("submitted_at", { ascending: false })
+      .limit(1);
+    if (error) {
+      console.warn("No se pudo revisar el tramo de conteo:", error);
+      continue;
+    }
+    const values = reports?.[0]?.answers_json?.count_block_values || {};
+    if (values[index] !== undefined && values[index] !== null && values[index] !== "") continue;
+    const message = `Es hora de cargar el tramo ${index + 1} del Conteo de Clientes.`;
+    const item = { title: "Recordatorio de conteo", message, created_at: new Date().toISOString(), read_at: null };
+    state.localNotifications.unshift(item);
+    state.localNotifications = state.localNotifications.slice(0, 20);
+    localStorage.setItem(sentKey, "1");
+    renderNotificationCenter();
+    playNotificationAlarm();
+    showSystemNotification(item.title, item.message);
+  }
+}
+
+function initNotificationPreferences() {
+  const reminderSettings = $("countReminderSettings");
+  if (reminderSettings) reminderSettings.hidden = !["operator", "supervisor"].includes(state.profile?.role);
+  const sound = $("notificationSoundEnabled");
+  if (sound) {
+    sound.checked = localStorage.getItem("rio_notification_sound") === "true";
+    sound.addEventListener("change", () => localStorage.setItem("rio_notification_sound", String(sound.checked)));
+  }
+  document.querySelectorAll("[data-count-reminder]").forEach((input) => {
+    input.value = localStorage.getItem(`rio_count_reminder_${input.dataset.countReminder}`) || "";
+    input.addEventListener("change", () => localStorage.setItem(`rio_count_reminder_${input.dataset.countReminder}`, input.value));
+  });
+  $("notificationPermissionBtn")?.addEventListener("click", async () => {
+    if (!("Notification" in window)) return showToast("Este navegador no permite notificaciones del sistema.");
+    try {
+      const permission = await Notification.requestPermission();
+      showToast(permission === "granted" ? "Avisos del sistema activados." : "El permiso de notificaciones no fue concedido.");
+    } catch (error) {
+      showToast(`No se pudo solicitar el permiso: ${error.message}`);
+    }
+  });
+  $("notificationMarkAllRead")?.addEventListener("click", async () => {
+    const ids = state.userNotifications.filter((item) => !item.read_at).map((item) => item.id);
+    if (!ids.length) return;
+    const { error } = await sb.from("user_notifications")
+      .update({ read_at: new Date().toISOString() })
+      .in("id", ids);
+    if (error) return showToast(`No se pudieron marcar los avisos: ${error.message}`);
+    await loadNotificationCenter();
+  });
+  if (state.notificationReminderTimer) window.clearInterval(state.notificationReminderTimer);
+  state.notificationReminderTimer = window.setInterval(checkCountReminders, 30_000);
+}
+
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -200,6 +373,23 @@ function formatNum(n) {
 }
 
 function getClientCountCuts(answers = {}) {
+  if (answers.count_block_values && typeof answers.count_block_values === "object") {
+    const cuts = [0, 1, 2, 3].map((index) => Number(answers.count_block_values[index] || 0));
+    cuts.push(0);
+    return {
+      c12: cuts[0], c15: cuts[1], c18: cuts[2], c22: cuts[3], c00: 0,
+      total: cuts.reduce((sum, value) => sum + value, 0),
+    };
+  }
+  if (Number.isInteger(Number(answers.count_block_index)) &&
+      Number(answers.count_block_index) >= 0 && Number(answers.count_block_index) < 4) {
+    const cuts = [0, 0, 0, 0, 0];
+    cuts[Number(answers.count_block_index)] = Number(answers.count_block_value) || 0;
+    return {
+      c12: cuts[0], c15: cuts[1], c18: cuts[2], c22: cuts[3], c00: 0,
+      total: cuts.reduce((sum, value) => sum + value, 0),
+    };
+  }
   const values = Object.entries(answers)
     .filter(([key, value]) => {
       const normalizedKey = key.toLowerCase();
@@ -212,8 +402,8 @@ function getClientCountCuts(answers = {}) {
     })
     .map(([, value]) => Number(value || 0));
 
-  const cuts = values.slice(0, 5);
-  while (cuts.length < 5) cuts.push(0);
+  const cuts = values.slice(0, 4);
+  cuts.push(0);
   return {
     c12: cuts[0],
     c15: cuts[1],
@@ -402,6 +592,7 @@ function switchPage(pageId, templateCode = "") {
     "panel-coordinador": ["admin", "coordinator"],
     planificacion: ["admin", "coordinator"],
     "visitas-cecom": ["cecom"],
+    notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator"],
   };
   const allowedRoles = pageRoles[pageId];
   if ((role === "inspector" && pageId !== "recepcion") ||
@@ -447,6 +638,7 @@ function switchPage(pageId, templateCode = "") {
     if (state.profile.role === "admin") loadOperationalArchives();
   }
   if (pageId === "recepcion") loadReceptionModule();
+  if (pageId === "notificaciones") loadNotificationCenter();
   if (pageId === "dashboard" && role === "supervisor") {
     window.loadSupervisorVisitAlert?.();
   }
@@ -676,6 +868,14 @@ async function submitReceptionMovement(event) {
   if (!storeId || !state.visibleStores.some((store) => Number(store.id) === storeId)) {
     return showToast("Selecciona una ubicación dentro de tu alcance.");
   }
+  const requiredTextFields = [
+    ["receptionProvider", "Proveedor"],
+    ["receptionUnit", "Unidad / placa"],
+    ["receptionDriver", "Conductor"],
+    ["receptionDriverIdentity", "Identificación del conductor"],
+  ];
+  const missingField = requiredTextFields.find(([id]) => !$(id)?.value.trim());
+  if (missingField) return showToast(`${missingField[1]} es obligatorio; no se guardó la llegada.`);
   const submitButton = event.currentTarget.querySelector('button[type="submit"]');
   if (submitButton) submitButton.disabled = true;
   const files = Array.from($("receptionPhotos")?.files || []);
@@ -893,6 +1093,7 @@ function applyRolePermissions() {
     "panel-coordinador": ["admin", "coordinator"],
     planificacion: ["admin", "coordinator"],
     "visitas-cecom": ["cecom"],
+    notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator"],
   };
   document.querySelectorAll(".nav-link[data-nav-group]").forEach((link) => {
     const allowed = roleOnlyPages[link.dataset.page];
@@ -2098,6 +2299,13 @@ function cashStatusLabel(status) {
   }[status] || status || "—";
 }
 
+function arqueoStatusLabel(record) {
+  if (record.status !== "with_difference") return cashStatusLabel(record.status);
+  const usdDifference = Math.round((Number(record.visual_usd || 0) - Number(record.received_usd || 0)) * 100) / 100;
+  const bsDifference = Math.round((Number(record.visual_bs || 0) - Number(record.received_bs || 0)) * 100) / 100;
+  return usdDifference < 0 || bsDifference < 0 ? "Faltante" : "Sobrante";
+}
+
 async function fetchCashRows(table, columns, storeIds, orderColumn, status = "", limit = 0) {
   const pageSize = 1000;
   const rows = [];
@@ -2297,10 +2505,11 @@ function updateArqueoVisualSummary() {
   const diffUsd = Math.round((visualUsd - Number(record.received_usd)) * 100) / 100;
   const diffBs = Math.round((visualBs - Number(record.received_bs)) * 100) / 100;
   const hasDifference = diffUsd !== 0 || diffBs !== 0;
+  const differenceStatus = diffUsd < 0 || diffBs < 0 ? "FALTANTE" : "SOBRANTE";
   if (preview) {
     preview.textContent =
       `Diferencia: ${formatCashDifference(diffUsd, "$")} / ${formatCashDifference(diffBs, "Bs")}` +
-      (hasDifference ? " · Se guardará como CON DIFERENCIA." : " · Los montos coinciden.");
+      (hasDifference ? ` · Estatus: ${differenceStatus}.` : " · Los montos coinciden.");
     preview.style.color = hasDifference ? "#b42318" : "#176b66";
   }
 }
@@ -2342,7 +2551,7 @@ window.refreshArqueosModule = async () => {
   if (!storeIds.length) {
     state.arqueos = [];
     fillPendingCashSelect("arqPendingSelect", [], () => "", "No hay arqueos pendientes.");
-    renderCashHistory("arqueosHistoryTable", [], Array(6).fill(() => ""), "No hay tiendas en tu alcance.");
+    renderCashHistory("arqueosHistoryTable", [], Array(7).fill(() => ""), "No hay tiendas en tu alcance.");
     if ($("arqueoPendingCount")) $("arqueoPendingCount").textContent = "0";
     if ($("arqueoReconciledCount")) $("arqueoReconciledCount").textContent = "0";
     if ($("arqueoDifferenceCount")) $("arqueoDifferenceCount").textContent = "0";
@@ -2352,7 +2561,7 @@ window.refreshArqueosModule = async () => {
 
   try {
     const fields =
-      "id, store_id, arqueo_number, payment_reference, received_usd, received_bs, " +
+      "id, store_id, arqueo_number, invoice_number, payment_reference, received_usd, received_bs, " +
       "opening_observation, visual_usd, visual_bs, visual_observation, received_by, " +
       "received_by_name, visual_by, visual_by_name, status, created_at, visual_at";
     const [pending, history] = await Promise.all([
@@ -2390,6 +2599,7 @@ window.refreshArqueosModule = async () => {
       history,
       [
         (record) => record.arqueo_number,
+        (record) => record.invoice_number || "—",
         (record) => storeMap.get(String(record.store_id)) || "—",
         (record) => `${formatCashAmount(record.received_usd, "$")} / ${formatCashAmount(record.received_bs, "Bs")}`,
         (record) => record.visual_usd == null
@@ -2399,7 +2609,7 @@ window.refreshArqueosModule = async () => {
           record.visual_by_name ||
           record.received_by_name ||
           getCashActorName(record.visual_by || record.received_by),
-        (record) => cashStatusLabel(record.status),
+        (record) => arqueoStatusLabel(record),
       ],
       "Sin arqueos registrados."
     );
@@ -3353,7 +3563,7 @@ async function loadControlFinalModule() {
     .limit(100);
 
   if (error) {
-    tbody.innerHTML = `<tr><td colspan="5">Error: ${error.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4">Error: ${error.message}</td></tr>`;
     return;
   }
 
@@ -3363,7 +3573,7 @@ async function loadControlFinalModule() {
   let totalCases = 0;
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="5">Sin registros de control final aún.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4">Sin registros de control final aún.</td></tr>';
   } else {
     tbody.innerHTML = filtered
       .slice(0, 30)
@@ -3380,7 +3590,6 @@ async function loadControlFinalModule() {
         return `
           <tr>
             <td><strong>${storeMap.get(Number(r.store_id)) || `Tienda ${r.store_id}`}</strong></td>
-            <td>${a.tipo_cierre || "Cierre final"}</td>
             <td>${formatNum(bs)} Bs</td>
             <td>${rate > 0 ? rate.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</td>
             <td><strong>$${usd.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
@@ -3658,16 +3867,7 @@ window.refreshDashboardIndicators = async () => {
 
   let totalClientes = 0;
   cliLatest.forEach((ans) => {
-    const nums = Object.entries(ans || {})
-      .filter(([k, v]) => {
-        const kl = k.toLowerCase();
-        return (
-          typeof v === "number" ||
-          (!Number.isNaN(Number(v)) && v !== "" && !kl.includes("obs") && !kl.includes("operador"))
-        );
-      })
-      .map(([, v]) => Number(v || 0));
-    totalClientes += nums.slice(0, 5).reduce((a, b) => a + b, 0);
+    totalClientes += getClientCountCuts(ans).total;
   });
 
   const totalTiendas = dashboardStores.length;
@@ -4002,6 +4202,10 @@ async function initializeAuthenticatedApp() {
   subscribeAlarms();
   subscribeStoreOperationEvents();
   subscribeStoreOperationNotifications();
+  initNotificationPreferences();
+  await loadNotificationCenter();
+  subscribeUserNotifications();
+  checkCountReminders();
 
   if (typeof window.initDynamicFormatsModule === "function") {
     await window.initDynamicFormatsModule();
@@ -4164,6 +4368,7 @@ function bindEvents() {
       const { error } = await sb.from("cash_arqueos").insert({
         store_id: storeId,
         arqueo_number: $("arqNumero").value.trim(),
+        invoice_number: $("arqInvoiceNumber").value.trim() || null,
         payment_reference: $("arqRef").value.trim(),
         received_usd: receivedUsd,
         received_bs: receivedBs,
@@ -4209,10 +4414,17 @@ function bindEvents() {
         await window.refreshArqueosModule();
         return showToast("El arqueo ya fue revisado por otro usuario. Actualicé la lista.");
       }
+      const sourceRecord = state.arqueos.find((record) => String(record.id) === String(id)) || {};
+      const differenceStatus = arqueoStatusLabel({
+        ...sourceRecord,
+        status: data.status,
+        visual_usd: visualUsd,
+        visual_bs: visualBs,
+      });
       $("arqueoVisualForm").reset();
       await window.refreshArqueosModule();
       showToast(data.status === "with_difference"
-        ? "Visual guardado. El arqueo quedó marcado CON DIFERENCIA."
+        ? `Visual guardado. Estatus: ${differenceStatus}.`
         : "Arqueo conciliado correctamente.");
     } catch (error) {
       showToast("Error guardando la visual: " + error.message);
@@ -4457,7 +4669,6 @@ function bindEvents() {
 
     const answers = {
       fecha: $("cfDate")?.value || todayISO(),
-      tipo_cierre: $("cfCloseType")?.value || "Cierre de jornada",
       monto_recuperado_bs: bs,
       tasa_bcv: rate,
       monto_recuperado_usd: usd,
@@ -4763,46 +4974,31 @@ function bindEvents() {
   });
   $("clearOperationalDataBtn")?.addEventListener("click", async () => {
     if (state.profile?.role !== "admin") {
-      return showToast("Solo un administrador puede borrar registros operativos.");
+      return showToast("Solo un administrador puede reiniciar los datos del piloto.");
     }
-    if (
-      !window.confirm(
-        "Se guardará una copia restaurable y los registros se retirarán de los módulos activos " +
-        "de todas las tiendas. Se conservarán usuarios, tiendas, regiones, permisos y horarios. ¿Continuar?"
-      )
-    ) {
-      return;
-    }
-
-    const confirmation = window.prompt('Escribe "BORRAR REGISTROS" para confirmar:');
-    if (confirmation?.trim() !== "BORRAR REGISTROS") {
-      return showToast("Limpieza cancelada; no se borró ningún registro.");
-    }
-
+    $("pilotResetConfirmation").value = "";
+    $("pilotResetConfirmBtn").disabled = true;
+    $("pilotResetDialog").showModal();
+  });
+  $("pilotResetConfirmation")?.addEventListener("input", (event) => {
+    $("pilotResetConfirmBtn").disabled = event.target.value !== "ACEPTAR";
+  });
+  $("pilotResetConfirmBtn")?.addEventListener("click", async (event) => {
+    event.preventDefault();
+    if (state.profile?.role !== "admin" || $("pilotResetConfirmation").value !== "ACEPTAR") return;
     const button = $("clearOperationalDataBtn");
     if (button) button.disabled = true;
     try {
-      const result = await callManageUsers({ action: "clear_operational_data" });
-      const deleted = result.deleted || {};
-      const deletedCount = [
-        "form_submissions",
-        "fuel_reports",
-        "alert_triggers",
-        "cash_arqueos",
-        "cash_valijas",
-        "perimeter_rounds",
-        "store_operation_events",
-      ].reduce(
-        (total, key) => total + Number(deleted[key] || 0),
-        0
-      );
-
+      const { data, error } = await sb.rpc("reset_pilot_data", { p_confirmation: "ACEPTAR" });
+      if (error) throw error;
+      const deletedCount = Number(data?.deleted_count || 0);
+      $("pilotResetDialog").close();
       state.historyRows = [];
       renderHistoryRows([]);
       if ($("historyResultMeta")) $("historyResultMeta").textContent = "Limpieza completada";
       if ($("historyStatus")) {
         $("historyStatus").textContent =
-          `Limpieza completada. Se archivaron y retiraron ${deletedCount.toLocaleString("es-VE")} registros.`;
+          `Reinicio completado. Se eliminaron ${deletedCount.toLocaleString("es-VE")} registros de prueba.`;
       }
       $("historyExportBtn").disabled = true;
       $("historyDownloadFallbackWrap").hidden = true;
@@ -4816,17 +5012,21 @@ function bindEvents() {
         loadControlFinalModule(),
         window.refreshDashboardIndicators(),
         window.refreshAfluencia(),
+        window.refreshArqueosModule?.(),
+        window.refreshValijasModule?.(),
+        loadReceptionModule(),
         loadRondasModule(),
         loadStoreOperationEvents(),
         loadStoreOperationNotifications(),
+        loadNotificationCenter(),
       ]);
       if (typeof window.initDynamicFormatsModule === "function") {
         await window.initDynamicFormatsModule();
       }
       await Promise.all([loadOperationalArchives(), loadHistoryModule()]);
-      showToast(`Se archivaron y retiraron ${deletedCount.toLocaleString("es-VE")} registros.`);
+      showToast(`Reinicio completado: ${deletedCount.toLocaleString("es-VE")} registros eliminados.`);
     } catch (error) {
-      showToast("Error al limpiar registros: " + error.message);
+      showToast("Error reiniciando los datos: " + error.message);
     } finally {
       if (button) button.disabled = false;
     }
@@ -5109,7 +5309,10 @@ function bindEvents() {
 
     applyFormatMeta(tpl);
 
-    const fields = parseSchema(tpl.schema_json);
+    const schemaFields = parseSchema(tpl.schema_json);
+    const fields = tpl.code === "CLI-CNT"
+      ? schemaFields.filter((field, index) => !isMidnightOptionalField(tpl.code, field, index, schemaFields.length)).slice(0, 4)
+      : schemaFields;
     if (!fields.length) {
       container.innerHTML = '<p style="font-size:13px;color:#556b72;">Este formato no tiene campos configurados.</p>';
       return;
@@ -5117,39 +5320,64 @@ function bindEvents() {
 
     container.innerHTML = fields
       .map((f, idx) => {
-        const isMidnightOpt = isMidnightOptionalField(tpl.code, f, idx, fields.length);
-        const req = isMidnightOpt ? "" : "required";
+        const fieldText = `${f.key || ""} ${f.label || ""}`.toLowerCase();
+        if (tpl.code === "HUR-REG" && /estatus|status/.test(fieldText)) return "";
+        const isCountBlock = tpl.code === "CLI-CNT";
+        const selectedCountBlock = Number($("countBlockSelect")?.value || 0);
+        const req = !isCountBlock || idx === selectedCountBlock ? "required" : "";
         const wideField = /observ|coment|detalle|descrip/i.test(`${f.key} ${f.label || ""}`);
         const fieldClass = `field-label${wideField ? " dynamic-field-wide" : ""}`;
         const defVal =
           f.default !== undefined && f.default !== null
             ? `value="${f.default}"`
-            : isMidnightOpt && f.type === "number"
-            ? 'value="0"'
             : "";
         const step = f.type === "number" ? 'step="any"' : "";
         const inputType = f.type === "time" ? "time" : f.type === "number" ? "number" : "text";
         const labelText = getMilitaryLabel(tpl.code, f, idx, fields.length);
+        const countAttr = isCountBlock ? ` data-count-block-field="${idx}"` : "";
+        const countStyle = isCountBlock && idx !== selectedCountBlock ? " hidden" : "";
+        const isInvolvementField = tpl.code === "HUR-REG" && /involucrad|perfil.*vincul|clasificaci.*implicad/.test(fieldText);
 
-        if (f.type === "select") {
-          const opts = Array.isArray(f.options) && f.options.length
+        if (f.type === "select" || isInvolvementField) {
+          const opts = isInvolvementField ? ["Colaborador", "Externo"] : Array.isArray(f.options) && f.options.length
             ? f.options
             : ["Retiro Parcial", "Cierre Valija"];
           return `
-            <label class="${fieldClass}">
-              <span>${(f.label || f.key).toUpperCase()}</span>
+            <label class="${fieldClass}"${countAttr}${countStyle}>
+              <span>${isInvolvementField ? "PERFIL DE VINCULACIÓN" : (f.label || f.key).toUpperCase()}</span>
               <select name="${f.key}" required>
                 ${opts.map((o) => `<option value="${o}">${o}</option>`).join("")}
               </select>
             </label>`;
         }
         return `
-          <label class="${fieldClass}">
+          <label class="${fieldClass}"${countAttr}${countStyle}>
             <span>${labelText}</span>
             <input type="${inputType}" name="${f.key}" ${req} ${defVal} ${step} />
           </label>`;
       })
       .join("");
+    const countControls = $("countBlockControls");
+    if (countControls) countControls.hidden = tpl.code !== "CLI-CNT";
+    if (tpl.code === "CLI-CNT") {
+      const selectedBlock = Number($("countBlockSelect")?.value || 0);
+      container.querySelectorAll("[data-count-block-field]").forEach((field) => {
+        const inactive = Number(field.dataset.countBlockField) !== selectedBlock;
+        field.hidden = inactive;
+        field.querySelector("input,select,textarea")?.toggleAttribute("disabled", inactive);
+      });
+      if ($("countBlockHint")) $("countBlockHint").textContent = `Registra únicamente el tramo ${selectedBlock + 1}; puedes volver luego para completar los demás.`;
+    }
+    if (tpl.code === "HUR-REG" && !fields.some((field) => /involucrad|perfil.*vincul|clasificaci.*implicad/i.test(`${field.key || ""} ${field.label || ""}`))) {
+      container.insertAdjacentHTML("afterbegin", `
+        <label class="field-label">
+          <span>PERFIL DE VINCULACIÓN</span>
+          <select name="hur_perfil_vinculacion" required>
+            <option value="Colaborador">Colaborador</option>
+            <option value="Externo">Externo</option>
+          </select>
+        </label>`);
+    }
     const extraHtml = EXTRA_FIELDS_HTML[tpl.code];
     if (extraHtml) {
       container.insertAdjacentHTML(
@@ -5254,7 +5482,7 @@ function bindEvents() {
       return;
     }
     if (tpl.code === "CLI-CNT") {
-      setSummaryColumns(["Tienda", "12:00", "15:00", "18:00", "22:00", "00:00", "Total"]);
+      setSummaryColumns(["Tienda", "Tramo 1", "Tramo 2", "Tramo 3", "Tramo 4", "Total"]);
       if (meta) meta.textContent = "Último conteo registrado por tienda.";
     } else if (tpl.code === "HUR-REG") {
       setSummaryColumns(["Tienda", "Casos reportados", "Último caso"]);
@@ -5306,23 +5534,7 @@ function bindEvents() {
 
     const storeMap = new Map((storesCache || []).map((s) => [Number(s.id), s.name]));
     const getCortes = (a) => {
-      const vals = Object.entries(a || {})
-        .filter(([k, v]) => {
-          const kl = k.toLowerCase();
-          return (
-            typeof v === "number" ||
-            (!Number.isNaN(Number(v)) && v !== "" && !kl.includes("obs") && !kl.includes("operador"))
-          );
-        })
-        .map(([, v]) => Number(v || 0));
-
-      const c12 = vals[0] ?? 0;
-      const c15 = vals[1] ?? 0;
-      const c18 = vals[2] ?? 0;
-      const c22 = vals[3] ?? 0;
-      const c00 = vals[4] ?? 0;
-      const total = c12 + c15 + c18 + c22 + c00;
-      return { c12, c15, c18, c22, c00, total };
+      return getClientCountCuts(a);
     };
 
     const submissions = data || [];
@@ -5377,12 +5589,11 @@ function bindEvents() {
           formatNum(record.c15),
           formatNum(record.c18),
           formatNum(record.c22),
-          formatNum(record.c00),
           formatNum(record.total),
         ].forEach((value, index) => {
           const cell = document.createElement("td");
           cell.textContent = value;
-          if (index === 0 || index === 6) {
+          if (index === 0 || index === 5) {
             const strong = document.createElement("strong");
             strong.textContent = value;
             cell.replaceChildren(strong);
@@ -5484,6 +5695,10 @@ function bindEvents() {
     });
 
     const form = document.getElementById("dynamicFormSubmission");
+    $("countBlockSelect")?.addEventListener("change", () => {
+      const tpl = templatesCache.find((item) => item.code === activeCode);
+      if (tpl) renderFields(tpl);
+    });
     if (form && !form.dataset.bound) {
       form.dataset.bound = "1";
       form.addEventListener("submit", async (e) => {
@@ -5503,6 +5718,7 @@ function bindEvents() {
         const answers = {};
         for (const [k, v] of fd.entries()) {
           if (v instanceof File) continue; // los archivos no se serializan en answers_json
+          if (k === "countBlockSelect") continue;
           const num = Number(v);
           answers[k] = v !== "" && !Number.isNaN(num) && String(num) === String(v).trim() ? num : v;
         }
@@ -5511,6 +5727,19 @@ function bindEvents() {
         Object.keys(answers).forEach((key) => {
           if (actorFieldPattern.test(key)) answers[key] = getActorName();
         });
+        if (tpl.code === "CLI-CNT") {
+          const blockIndex = Number($("countBlockSelect")?.value || 0);
+          const field = document.querySelector(`[data-count-block-field="${blockIndex}"] input`);
+          const value = Number(field?.value);
+          if (!Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex > 3 ||
+              !Number.isFinite(value) || value < 0) {
+            setStatusNotice("Ingresa un valor válido para el tramo seleccionado.", true);
+            return;
+          }
+          answers.count_block_index = blockIndex;
+          answers.count_block_value = value;
+          answers.count_block_field_key = field.name;
+        }
 
         // Fotos ya subidas a Storage (rutas en buckets privados).
         if (tpl.code === "HUR-REG") answers.hur_fotos = window._uploadedFotoUrls?.hurFotoInvolucrado || [];
@@ -5538,7 +5767,17 @@ function bindEvents() {
           answers_json: answers,
         };
         if (folioData) payload.folio = folioData;
-        let { error } = await sb.from("form_submissions").insert(payload);
+        let error;
+        if (tpl.code === "CLI-CNT") {
+          ({ error } = await sb.rpc("save_client_count_block", {
+            p_store_id: storeId,
+            p_block_index: answers.count_block_index,
+            p_value: answers.count_block_value,
+            p_field_key: answers.count_block_field_key,
+          }));
+        } else {
+          ({ error } = await sb.from("form_submissions").insert(payload));
+        }
         // Si aún no se ejecutó add_folio_column.sql, reintenta sin la columna folio.
         if (error && folioData && /folio/i.test(error.message || "")) {
           console.warn("Columna folio no disponible, se guarda solo en answers_json:", error.message);
@@ -5917,17 +6156,24 @@ sb.auth.onAuthStateChange((_event, session) => {
     ).join("");
   }
   function renderPlanRows() {
-    const tbody = $("planVisitRows");
-    if (!tbody) return;
-    tbody.innerHTML = visitRows.map((row, index) => `
-      <tr>
-        <td><select class="visit-row-input" data-index="${index}" data-field="day" aria-label="Día de visita">${DAYS.map((day, dayIndex) =>
-          `<option value="${dayIndex}" ${Number(row.day) === dayIndex ? "selected" : ""}>${day}</option>`
-        ).join("")}</select><small>${esc(dateFromWeek(row.day))}</small></td>
-        <td><select class="visit-row-input" data-index="${index}" data-field="storeId" required aria-label="Tienda">${storesOptions(row.storeId)}</select></td>
-        <td><textarea class="visit-row-input" data-index="${index}" data-field="tasksText" maxlength="4000" placeholder="Una tarea u objetivo por línea" required>${esc(row.tasksText)}</textarea></td>
-        <td><button class="button button-soft" type="button" data-remove-visit="${index}" aria-label="Quitar visita">Quitar</button></td>
-      </tr>
+    const container = $("planVisitRows");
+    if (!container) return;
+    container.innerHTML = visitRows.map((row, index) => `
+      <article class="visit-plan-entry">
+        <label class="field-label">DÍA DE VISITA
+          <select class="visit-row-input" data-index="${index}" data-field="day" aria-label="Día de visita">${DAYS.map((day, dayIndex) =>
+            `<option value="${dayIndex}" ${Number(row.day) === dayIndex ? "selected" : ""}>${day}</option>`
+          ).join("")}</select>
+          <small>${esc(dateFromWeek(row.day))}</small>
+        </label>
+        <label class="field-label">TIENDA
+          <select class="visit-row-input" data-index="${index}" data-field="storeId" required aria-label="Tienda">${storesOptions(row.storeId)}</select>
+        </label>
+        <label class="field-label visit-plan-tasks-field">TAREAS / OBJETIVOS
+          <textarea class="visit-row-input" data-index="${index}" data-field="tasksText" maxlength="4000" placeholder="Describe las tareas u objetivos de esta visita" required>${esc(row.tasksText)}</textarea>
+        </label>
+        <button class="button button-soft" type="button" data-remove-visit="${index}" aria-label="Quitar visita">Quitar visita</button>
+      </article>
     `).join("");
   }
   function addPlanningRow(day = visitRows.length % 7) {
@@ -5961,10 +6207,13 @@ sb.auth.onAuthStateChange((_event, session) => {
       const cecomState = row.cecom_checkin_at
         ? `Llegada ${new Date(row.cecom_checkin_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}${row.cecom_checkout_at ? `<br>Salida ${new Date(row.cecom_checkout_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}` : ""}`
         : "Pendiente";
+      const supervisorCheckout = row.supervisor_checkout_confirmed_at
+        ? new Date(row.supervisor_checkout_confirmed_at).toLocaleString("es-VE")
+        : "Pendiente";
       return `<tr>
         <td>${esc(row.visit_date)}</td><td>${esc(row.store?.name || storeLabel(row.store_id))}</td>
         <td>${esc(row.coordinator_name || row.operator?.full_name || row.operator?.username || "—")}</td>
-        <td>${tasks}</td><td>${supervisor}</td><td>${cecomState}</td>
+        <td>${tasks}</td><td>${supervisor}</td><td>${cecomState}</td><td>${supervisorCheckout}</td>
       </tr>`;
     }).join("");
   }
@@ -6002,27 +6251,27 @@ sb.auth.onAuthStateChange((_event, session) => {
   async function loadVisitPlanning() {
     const tbody = $("planTable");
     if (!tbody || !state.profile || !["admin", "coordinator"].includes(state.profile.role)) return;
-    tbody.innerHTML = '<tr><td colspan="6">Cargando agenda…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7">Cargando agenda…</td></tr>';
     const { data, error } = await sb
       .from("visit_plans")
-      .select("id,visit_date,store_id,operator_id,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,store:stores(name),operator:profiles!visit_plans_operator_id_fkey(full_name,username),visit_plan_tasks(description)")
+      .select("id,visit_date,store_id,operator_id,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,store:stores(name),operator:profiles!visit_plans_operator_id_fkey(full_name,username),visit_plan_tasks(description)")
       .gte("visit_date", dateOffsetISO(todayISO(), -14))
       .order("visit_date", { ascending: true })
       .limit(250);
     if (error) {
-      tbody.innerHTML = `<tr><td colspan="6">Error: ${esc(error.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7">Error: ${esc(error.message)}</td></tr>`;
       $("planMeta").textContent = "Aplica la migración coordinator-visit-workflow.sql en Supabase.";
       return;
     }
     $("planMeta").textContent = `${data.length} visita(s) en agenda.`;
-    tbody.innerHTML = data.length ? taskByPlan(data) : '<tr><td colspan="6">No hay visitas publicadas en este período.</td></tr>';
+    tbody.innerHTML = data.length ? taskByPlan(data) : '<tr><td colspan="7">No hay visitas publicadas en este período.</td></tr>';
   }
   async function loadSupervisorVisitAlert() {
     const card = $("visitSupervisorAlert");
     if (!card || state.profile?.role !== "supervisor" || !state.profile.store_id) return;
     const { data, error } = await sb
       .from("visit_plans")
-      .select("id,visit_date,coordinator_name,supervisor_confirmed_at,visit_plan_tasks(description)")
+      .select("id,visit_date,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,visit_plan_tasks(description)")
       .eq("store_id", state.profile.store_id)
       .eq("visit_date", todayISO())
       .order("created_at", { ascending: true });
@@ -6044,6 +6293,17 @@ sb.auth.onAuthStateChange((_event, session) => {
       : "Confirma cuando el coordinador se presente en la tienda.";
     $("visitSupervisorConfirm").disabled = Boolean(visit.supervisor_confirmed_at);
     $("visitSupervisorConfirm").textContent = visit.supervisor_confirmed_at ? "Llegada confirmada" : "Aceptar ingreso / Confirmar llegada";
+    const exitButton = $("visitSupervisorCheckoutConfirm");
+    if (exitButton) {
+      exitButton.hidden = !visit.cecom_checkout_at || Boolean(visit.supervisor_checkout_confirmed_at);
+      exitButton.disabled = !visit.cecom_checkout_at || Boolean(visit.supervisor_checkout_confirmed_at);
+      exitButton.textContent = visit.supervisor_checkout_confirmed_at ? "Salida confirmada" : "Confirmar salida";
+    }
+    if (visit.supervisor_checkout_confirmed_at) {
+      $("visitSupervisorStatus").textContent += ` Salida confirmada a las ${new Date(visit.supervisor_checkout_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}.`;
+    } else if (visit.cecom_checkout_at) {
+      $("visitSupervisorStatus").textContent += " CECOM registró la salida; confirma que el coordinador se retiró.";
+    }
   }
   async function confirmSupervisorVisit() {
     const button = $("visitSupervisorConfirm");
@@ -6058,21 +6318,34 @@ sb.auth.onAuthStateChange((_event, session) => {
     showToast("Llegada del coordinador confirmada.");
     await loadSupervisorVisitAlert();
   }
+  async function confirmSupervisorCheckout() {
+    const button = $("visitSupervisorCheckoutConfirm");
+    const planId = $("visitSupervisorAlert")?.dataset.planId;
+    if (!planId || !button || button.disabled) return;
+    button.disabled = true;
+    const { error } = await sb.rpc("confirm_supervisor_checkout", { p_plan_id: planId });
+    if (error) {
+      button.disabled = false;
+      return showToast(`No se pudo confirmar la salida: ${error.message}`);
+    }
+    showToast("Salida del coordinador confirmada por el supervisor.");
+    await loadSupervisorVisitAlert();
+  }
   async function loadCecomVisitValidation() {
     const tbody = $("cecomVisitsTable");
     if (!tbody || state.profile?.role !== "cecom") return;
-    tbody.innerHTML = '<tr><td colspan="8">Cargando visitas…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9">Cargando visitas…</td></tr>';
     const today = todayISO();
     const until = dateOffsetISO(today, 7);
     const { data, error } = await sb
       .from("visit_plans")
-      .select("id,visit_date,store_id,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,store:stores(name),visit_plan_tasks(description)")
+      .select("id,visit_date,store_id,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,store:stores(name),visit_plan_tasks(description)")
       .gte("visit_date", today)
       .lte("visit_date", until)
       .order("visit_date", { ascending: true })
       .limit(250);
     if (error) {
-      tbody.innerHTML = `<tr><td colspan="8">Error: ${esc(error.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9">Error: ${esc(error.message)}</td></tr>`;
       $("cecomVisitsMeta").textContent = "Aplica la migración coordinator-visit-workflow.sql en Supabase.";
       return;
     }
@@ -6088,6 +6361,9 @@ sb.auth.onAuthStateChange((_event, session) => {
       const checkout = visit.cecom_checkout_at
         ? new Date(visit.cecom_checkout_at).toLocaleString("es-VE")
         : "Pendiente";
+      const supervisorCheckout = visit.supervisor_checkout_confirmed_at
+        ? new Date(visit.supervisor_checkout_confirmed_at).toLocaleString("es-VE")
+        : "Pendiente";
       const canCheckin = todayVisit && visit.supervisor_confirmed_at && !visit.cecom_checkin_at;
       const canCheckout = todayVisit && visit.cecom_checkin_at && !visit.cecom_checkout_at;
       const actions = [
@@ -6096,8 +6372,8 @@ sb.auth.onAuthStateChange((_event, session) => {
       ].filter(Boolean).join(" ") || "—";
       return `<tr><td>${esc(visit.visit_date)}</td><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td>
         <td>${esc(visit.coordinator_name || "—")}</td>
-        <td>${renderTaskList(visit.visit_plan_tasks)}</td><td>${supervisor}</td><td>${checkin}</td><td>${checkout}</td><td>${actions}</td></tr>`;
-    }).join("") : '<tr><td colspan="8">No hay visitas en este período.</td></tr>';
+        <td>${renderTaskList(visit.visit_plan_tasks)}</td><td>${supervisor}</td><td>${checkin}</td><td>${checkout}</td><td>${supervisorCheckout}</td><td>${actions}</td></tr>`;
+    }).join("") : '<tr><td colspan="9">No hay visitas en este período.</td></tr>';
   }
   async function validateCecomVisit(button, rpcName) {
     const id = button.dataset.visitCheckin || button.dataset.visitCheckout;
@@ -6224,6 +6500,7 @@ sb.auth.onAuthStateChange((_event, session) => {
       visitRows.splice(Number(button.dataset.removeVisit), 1);
       renderPlanRows();
     });
+    $("visitSupervisorCheckoutConfirm")?.addEventListener("click", confirmSupervisorCheckout);
     $("planForm")?.addEventListener("submit", saveWeeklyPlan);
     $("planWeekStart")?.addEventListener("change", renderPlanRows);
     $("planRefresh")?.addEventListener("click", loadVisitPlanning);
