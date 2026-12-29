@@ -1,13 +1,35 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+// CORS restringido: definir ALLOWED_ORIGINS (coma-separado) en los secrets de la función.
+// Si no se define, se mantiene "*" por compatibilidad (ver informe de auditoría).
+const ALLOWED_ORIGINS = (Deno.env.get("ALLOWED_ORIGINS") ?? "")
+  .split(",").map((o) => o.trim()).filter(Boolean);
+let corsHeaders: Record<string, string> = {};
+function buildCors(req: Request): Record<string, string> {
+  const origin = req.headers.get("Origin") ?? "";
+  const allow = ALLOWED_ORIGINS.length === 0 ? "*" : (ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]);
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+    "X-Content-Type-Options": "nosniff",
+  };
+}
+const VALID_ROLES = ["admin", "coordinator", "supervisor", "operator", "cecom"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const optInt = (v: unknown) => v === null || v === undefined || (Number.isInteger(v) && (v as number) > 0);
+function bad(msg: string, status = 400) {
+  return new Response(JSON.stringify({ error: msg }), {
+    status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
 
 type Role = "admin" | "coordinator" | "supervisor" | "operator" | "cecom";
 
 Deno.serve(async (req) => {
+  corsHeaders = buildCors(req);
+  if (req.method !== "POST" && req.method !== "OPTIONS") return bad("Método no permitido", 405);
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -44,12 +66,23 @@ Deno.serve(async (req) => {
       });
     }
 
-    const body = await req.json();
-    const action = body.action as "create" | "toggle_active";
+    let body: Record<string, unknown>;
+    try {
+      body = await req.json();
+    } catch {
+      return bad("JSON inválido");
+    }
+    if (!body || typeof body !== "object") return bad("Cuerpo inválido");
+    const action = (body.action ?? "create") as string;
+    if (!["create", "toggle_active"].includes(action)) return bad("Acción inválida");
 
     // 2. Bloquear / desactivar / reactivar cuenta
     if (action === "toggle_active") {
       const { target_user_id, active } = body as { target_user_id: string; active: boolean };
+      if (typeof target_user_id !== "string" || !UUID_RE.test(target_user_id) || typeof active !== "boolean") {
+        return bad("Parámetros inválidos");
+      }
+      if (target_user_id === actor.id) return bad("No puedes cambiar el estado de tu propia cuenta", 403);
       const { data: target } = await adminClient
         .from("profiles")
         .select("id, role, region_id, store_id")
@@ -99,6 +132,13 @@ Deno.serve(async (req) => {
       store_id?: number | null;
     };
 
+    if (typeof username !== "string" || typeof full_name !== "string" || typeof password !== "string" ||
+        !VALID_ROLES.includes(role as string) || !optInt(region_id) || !optInt(store_id)) {
+      return bad("Datos de entrada inválidos");
+    }
+    if (username.length > 50 || full_name.trim().length < 1 || full_name.length > 120 || password.length > 128) {
+      return bad("Longitud de campos inválida");
+    }
     const cleanUser = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
     if (!cleanUser || !password || password.length < 8) {
       return new Response(JSON.stringify({ error: "Usuario o contraseña inválidos (mín. 8)" }), {
@@ -165,7 +205,7 @@ Deno.serve(async (req) => {
     });
 
     if (createErr || !created.user) {
-      return new Response(JSON.stringify({ error: createErr?.message || "Error al crear auth user" }), {
+      return new Response(JSON.stringify({ error: "No se pudo crear el usuario (¿nombre ya existe?)" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -174,7 +214,7 @@ Deno.serve(async (req) => {
     const { error: profErr } = await adminClient.from("profiles").insert({
       id: created.user.id,
       username: cleanUser,
-      full_name: full_name.trim(),
+      full_name: full_name.trim().replace(/[<>]/g, ""),
       role,
       region_id: finalRegionId,
       store_id: finalStoreId,
@@ -183,7 +223,8 @@ Deno.serve(async (req) => {
 
     if (profErr) {
       await adminClient.auth.admin.deleteUser(created.user.id);
-      return new Response(JSON.stringify({ error: profErr.message }), {
+      console.error("profile insert error", profErr);
+      return new Response(JSON.stringify({ error: "No se pudo crear el perfil" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -193,7 +234,8 @@ Deno.serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (err) {
-    return new Response(JSON.stringify({ error: String(err) }), {
+    console.error("manage-users error", err);
+    return new Response(JSON.stringify({ error: "Error interno" }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
