@@ -191,6 +191,7 @@ DECLARE
   v_code text;
   v_block integer;
   v_store_name text;
+  v_answers_changed boolean;
 BEGIN
   IF TG_TABLE_NAME = 'visit_plans' THEN
     SELECT name INTO v_store_name FROM public.stores WHERE id = NEW.store_id;
@@ -245,8 +246,12 @@ BEGIN
   END IF;
 
   SELECT code INTO v_code FROM public.form_templates WHERE id = NEW.template_id;
-  IF v_code = 'CLI-CNT' AND NEW.answers_json IS DISTINCT FROM
-      CASE WHEN TG_OP = 'UPDATE' THEN OLD.answers_json ELSE '{}'::jsonb END THEN
+  IF TG_OP = 'INSERT' THEN
+    v_answers_changed := true;
+  ELSE
+    v_answers_changed := NEW.answers_json IS DISTINCT FROM OLD.answers_json;
+  END IF;
+  IF v_code = 'CLI-CNT' AND v_answers_changed THEN
     v_block := NULLIF(NEW.answers_json->>'count_block_index', '')::integer;
     SELECT name INTO v_store_name FROM public.stores WHERE id = NEW.store_id;
     INSERT INTO public.user_notifications (user_id, type, title, message, metadata)
