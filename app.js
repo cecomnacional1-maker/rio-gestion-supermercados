@@ -147,15 +147,23 @@ async function callManageUsers(payload) {
     throw new Error("Sesión expirada. Haz Salir y vuelve a iniciar sesión.");
   }
 
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/manage-users`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "apikey": SUPABASE_ANON_KEY,
-      "Authorization": `Bearer ${accessToken}`,
-    },
-    body: JSON.stringify(payload),
-  });
+  let res;
+  try {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/manage-users`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    console.error("No se pudo conectar con manage-users:", error);
+    throw new Error(
+      "No se pudo conectar con la función de usuarios. Verifica que manage-users esté desplegada y que ALLOWED_ORIGINS incluya el dominio de esta app."
+    );
+  }
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data?.error) {
@@ -3152,7 +3160,7 @@ function populateSelects() {
   });
 
   const storeOptionsReq =
-    `<option value="">Selecciona una tienda...</option>` +
+    `<option value="">${state.visibleStores.length ? "Selecciona una tienda..." : "No hay tiendas visibles (revisa RLS o catálogo)"}</option>` +
     state.visibleStores.map((s) => `<option value="${s.id}">${s.name}</option>`).join("");
 
   populateStoreFilter("dashboardStore", "dashboardRegion");
@@ -3988,12 +3996,16 @@ function updateFuelCapacityDisplay() {
 
 async function loadUsers() {
   if (!["admin", "coordinator", "supervisor"].includes(state.profile.role)) return;
+  const tbody = $("usersTable");
   const { data, error } = await sb
     .from("profiles")
     .select("id, username, full_name, phone_number, role, region_id, store_id, active, ui_color")
     .order("created_at", { ascending: false });
 
   if (error) {
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="7">No se pudieron cargar los usuarios: ${esc(error.message)}</td></tr>`;
+    }
     showToast("Error cargando usuarios: " + error.message);
     return;
   }
@@ -4014,7 +4026,6 @@ async function loadUsers() {
       updateNewUserLocationFields();
     }
   }
-  const tbody = $("usersTable");
   if (!tbody) return;
   state.userPresence = new Map();
   let presenceLoadError = false;
@@ -4064,7 +4075,7 @@ async function loadUsers() {
     }
   }
 
-  tbody.innerHTML = state.profiles
+  tbody.innerHTML = state.profiles.length ? state.profiles
     .map((u) => {
       const lastSeen = state.userPresence.get(String(u.id));
       const isOnline = Boolean(u.active && lastSeen && Date.now() - new Date(lastSeen).getTime() <= 90_000);
@@ -4101,7 +4112,7 @@ async function loadUsers() {
         </td>
       </tr>`
     })
-    .join("");
+    .join("") : '<tr><td colspan="7">No hay perfiles visibles. Verifica las políticas RLS de public.profiles.</td></tr>';
 
   tbody.querySelectorAll("[data-edit-user]").forEach((btn) => {
     btn.addEventListener("click", () => {
