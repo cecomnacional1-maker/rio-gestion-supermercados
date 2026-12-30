@@ -580,6 +580,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--mint) 75%, #fff); }
   grid-column: 1 / -1;
   overflow-x: auto;
 }
+.users-tabs-bar[hidden] { display: none; }
 .users-tab {
   flex: 1;
   padding: 10px 8px;
