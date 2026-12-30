@@ -89,7 +89,6 @@
         <label class="auth-field"><span>NOMBRE COMPLETO</span><input id="registerFullName" autocomplete="name" minlength="5" maxlength="160" required /></label>
         <label class="auth-field"><span>CÉDULA / DOCUMENTO</span><input id="registerIdentity" minlength="5" maxlength="40" required /></label>
         <label class="auth-field"><span>TELÉFONO</span><input id="registerPhone" type="tel" autocomplete="tel" minlength="7" maxlength="32" required /></label>
-        <label class="auth-field"><span>ID INTERNO / EMPLEADO</span><input id="registerEmployeeId" minlength="2" maxlength="64" required /></label>
         <label class="auth-field"><span>CONTRASEÑA</span><input id="registerPassword" type="password" autocomplete="new-password" minlength="10" required /></label>
         <div class="auth-error" id="registrationError" role="alert"></div>
         <button class="button button-primary full-width" type="submit" id="registrationSubmit">Enviar solicitud</button>
@@ -861,7 +860,7 @@
                 </article>
                 <article class="panel" id="pendingRegistrationsPanel" hidden>
                   <div class="panel-heading"><div><h2>Solicitudes pendientes</h2><p>Asigna rol y ubicación antes de aprobar el acceso.</p></div></div>
-                  <div class="table-scroll"><table><thead><tr><th>Usuario / nombre</th><th>Documento / ID interno</th><th>Teléfono</th><th>Rol</th><th>Región</th><th>Tienda</th><th>Acción</th></tr></thead><tbody id="pendingRegistrationsTable"></tbody></table></div>
+                  <div class="table-scroll"><table><thead><tr><th>Usuario / nombre</th><th>Documento</th><th>Teléfono</th><th>Rol</th><th>Región</th><th>Tienda</th><th>Acción</th></tr></thead><tbody id="pendingRegistrationsTable"></tbody></table></div>
                 </article>
               </div>
               <div class="users-tab-panel" data-tab-panel="crear">
@@ -1292,7 +1291,7 @@
     <dialog id="securityDialog" class="modal-dialog">
       <article class="panel">
         <div class="panel-heading"><div><h2>Seguridad de la cuenta</h2><p>Configura Google Authenticator o una aplicación TOTP compatible.</p></div><button class="button button-soft" type="button" data-close-dialog="securityDialog">Cerrar</button></div>
-        <label class="field-label">CIERRE POR INACTIVIDAD<select id="idleTimeoutSelect"><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option></select></label>
+        <p>La sesión se cerrará automáticamente tras 60 segundos de inactividad.</p>
         <button class="button button-primary" id="enrollTotpBtn" type="button">Configurar autenticación en dos pasos</button>
         <div id="totpEnrollPanel" hidden>
           <p>Escanea el QR con tu aplicación. Si no puedes escanearlo, ingresa la clave manual. No compartas esta clave.</p>

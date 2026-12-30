@@ -38,7 +38,7 @@ La función permite que el administrador edite el nombre, rol, región/tienda y 
 
 Después de instalar las tablas y políticas base, ejecuta `supabase/reception-access-and-data.sql`. Esta migración agrega **CENDI Guatire** a Capital y **CENDI 4 de Mayo** a Insular, crea la tabla de recepciones y agrega los roles iniciales de acceso limitado. Luego aplica `supabase/role-access-refinements.sql` para configurar el alcance final; convierte a **Operador CENDI** las cuentas `cecom_operator` ya asignadas correctamente a un CENDI.
 
-- **Administrador:** acceso completo; se permiten como máximo dos cuentas.
+- **Administrador:** lectura y gestión de los módulos operativos, incluidos Consumos, Control Final, Recepción, Visitas, Horarios, Asistencia, Hurtos y Arqueos; se permiten como máximo dos cuentas.
 - **Gerente Nacional:** consulta todas las secciones y tiendas, sin editar ni configurar.
 - **Coordinador:** acceso de gestión dentro de su región; puede crear supervisores, operadores e inspectores.
 - **Supervisor de Tienda:** alcance de su tienda; puede editar horarios y agregar inspectores, pero no modificar metas de personal.
@@ -101,7 +101,7 @@ Para actualizar una instalación existente:
 16. Despliega `manage-users` y `register-pending-user` desde sus carpetas en `supabase/functions/`. Configura `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `ALLOWED_ORIGINS` (dominio HTTPS publicado, sin comodines). Para `register-pending-user`, configura también `REGISTRATION_HASH_SECRET` como secreto aleatorio largo. Nunca pongas esas claves en `app.js` ni en GitHub.
 17. Publica `index.html`, `app.js`, `styles.css`, `manifest.json`, `sw.js`, `supabase/functions/register-pending-user/index.ts` y la carpeta `pwa/`; la instalación requiere HTTPS.
 
-El autorregistro crea cuentas sin perfil operativo hasta que Administración les asigne rol y tienda/región desde **Usuarios y permisos → Solicitudes pendientes**. Para TOTP, la app usa MFA TOTP de Supabase Auth; cada usuario lo activa desde **Mi seguridad** y debe conservar un método de recuperación seguro. El cierre por inactividad se configura por usuario y dispositivo.
+El autorregistro solicita usuario, nombre completo, documento, teléfono y contraseña; crea cuentas sin perfil operativo hasta que Administración les asigne rol y tienda/región desde **Usuarios y permisos → Solicitudes pendientes**. Para TOTP, la app usa MFA TOTP de Supabase Auth; cada usuario lo activa desde **Mi seguridad** y debe conservar un método de recuperación seguro. El cierre por inactividad ocurre después de 60 segundos y se ajusta en `IDLE_TIMEOUT_MS` dentro de `app.js`.
 
 Los avisos Push con la app completamente cerrada todavía requieren configurar claves VAPID, guardar suscripciones y conectar un webhook de `user_notifications` a un servicio de envío. Hasta completar esa configuración, se muestran avisos internos y notificaciones del sistema mientras la app está activa; no se debe considerar el Push como desplegado.
 

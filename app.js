@@ -1,5 +1,7 @@
 const SUPABASE_URL = "https://pmvxgherwdyzbhvzyfio.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_UW0FhVC5VBE_z8ty7jDWuA_Vg2pUHI8";
+const IDLE_TIMEOUT_MS = 60_000;
+const IDLE_WARNING_LEAD_MS = 10_000;
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 window.sb = sb;
@@ -74,6 +76,17 @@ const ROLE_LABELS = {
   manager: "Gerente Nacional",
   national_manager: "Gerente Nacional",
 };
+
+function normalizeRole(value) {
+  const role = String(value ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (["admin", "administrador", "administrator", "administrador_nacional"].includes(role)) return "admin";
+  if (["gerente", "gerente_nacional", "manager", "national_manager"].includes(role)) return "gerente";
+  if (["coordinador", "coordinador_regional"].includes(role)) return "coordinator";
+  if (["supervisor_de_tienda"].includes(role)) return "supervisor";
+  if (["operador"].includes(role)) return "operator";
+  if (["cecom_nacional"].includes(role)) return "cecom";
+  return role;
+}
 
 const DEFAULT_POSITIONS = ["Supervisor PCP", "Operador CECOM", "Inspector PCP"];
 const DEFAULT_SHIFT_NAMES = ["Apertura", "Cierre", "Intermedio"];
@@ -773,7 +786,7 @@ function setActiveNav(pageId, templateCode = "") {
 }
 
 function switchPage(pageId, templateCode = "") {
-  const role = state.profile?.role;
+  const role = normalizeRole(state.profile?.role);
   const pageRoles = {
     "panel-coordinador": ["admin", "coordinator"],
     planificacion: ["admin", "coordinator"],
@@ -1350,7 +1363,8 @@ function closeNavigationMenu() {
 }
 
 function applyRolePermissions() {
-  const role = state.profile.role;
+  const role = normalizeRole(state.profile.role);
+  state.profile.role = role;
   document.querySelectorAll(".nav-link, .sidebar-group-label").forEach((el) => {
     el.style.display = "";
   });
@@ -3619,7 +3633,7 @@ function renderScheduleAttendance() {
   const stores = new Map(state.stores.map((store) => [
     Number(store.id), store.name,
   ]));
-  const statusOptions = ["Asiste", "No asiste", "Llegada tarde", "Día libre"];
+  const statusOptions = ["Asiste", "No asiste", "Llegada tarde", "Libre"];
   const editable = canEditSchedule();
   let apertura = 0;
   let intermedio = 0;
@@ -3628,9 +3642,9 @@ function renderScheduleAttendance() {
   tbody.innerHTML = staff.length ? staff.map((person) => {
     const attendance = attendanceByStaff.get(Number(person.id));
     const assignment = assignmentsByStaff.get(Number(person.id));
-    const defaultStatus = assignment?.is_day_off ? "Día libre" : "";
+    const defaultStatus = assignment?.is_day_off ? "Libre" : "";
     const plannedShift = assignment?.is_day_off
-      ? "Día libre"
+      ? "Libre"
       : shifts.get(Number(assignment?.shift_id)) || "Sin turno";
     if (person.active) {
       const shiftName = plannedShift.toLowerCase();
@@ -3641,7 +3655,7 @@ function renderScheduleAttendance() {
     }
     const shiftOptions = `<option value="">Sin asignar</option>
       <option value="__LIBRE__" ${assignment?.is_day_off ? "selected" : ""}>Libre</option>
-      ${state.scheduleShifts.map((shift) => `<option value="${shift.id}" ${!assignment?.is_day_off && String(assignment?.shift_id) === String(shift.id) ? "selected" : ""}>${esc(shift.name)}</option>`).join("")}`;
+      ${getAvailableShifts().map((shift) => `<option value="${shift.id}" ${!assignment?.is_day_off && String(assignment?.shift_id) === String(shift.id) ? "selected" : ""}>${esc(shift.name)}</option>`).join("")}`;
     return `<tr data-attendance-staff="${esc(person.id)}">
       <td>${esc(person.full_name)}</td><td>${esc(stores.get(Number(person.store_id)) || "—")}</td>
       <td>${esc(positions.get(Number(person.position_id)) || "—")}</td>
@@ -3666,13 +3680,19 @@ function renderScheduleAttendance() {
       const store_id = Number(select.dataset.assignStore);
       const work_date = $("scheduleViewDate")?.value || todayISO();
       const is_day_off = select.value === "__LIBRE__";
+      if (select.value && !is_day_off && !Number.isInteger(Number(select.value))) {
+        return showToast("Ese turno aún no está configurado en la base de datos. Actualiza schedule_shifts antes de asignarlo.");
+      }
       const shift_id = select.value && !is_day_off ? Number(select.value) : null;
       const { error } = await sb.from("schedule_assignments").upsert({
         staff_id, store_id, work_date, shift_id, is_day_off,
         updated_by: state.profile?.id || null,
         updated_at: new Date().toISOString(),
       }, { onConflict: "staff_id,work_date" });
-      if (error) return showToast(`Error asignando turno: ${error.message}`);
+      if (error) {
+        console.error("Error guardando la asignación del turno:", error);
+        return showToast(`Error asignando turno: ${error.message}`);
+      }
       showToast("Turno actualizado.");
       await loadScheduleModule();
     });
@@ -3750,7 +3770,7 @@ async function loadScheduleModule() {
     sb.from("schedule_shifts").select("*").eq("active", true).order("id"),
     sb.from("schedule_staff").select("*").order("full_name"),
     sb.from("schedule_assignments").select("*").eq("work_date", dateVal),
-    sb.from("schedule_attendance").select("staff_id,store_id,status,reason").eq("work_date", dateVal),
+    sb.from("schedule_attendance").select("staff_id,store_id,work_date,status,reason,marked_by,updated_at").eq("work_date", dateVal),
   ]);
 
   const error = [positionsResult, shiftsResult, staffResult, assignmentsResult, attendanceResult]
@@ -3759,7 +3779,7 @@ async function loadScheduleModule() {
     const attendance = $("attendanceTable");
     if (attendance) attendance.innerHTML = `<tr><td colspan="7">No se pudo cargar horarios y asistencia: ${esc(error.message)}</td></tr>`;
     showToast(`Error cargando horarios y asistencia: ${error.message}`);
-    return;
+    return false;
   }
   state.schedulePositions = positionsResult.data || [];
   state.scheduleShifts = shiftsResult.data || [];
@@ -3781,6 +3801,7 @@ async function loadScheduleModule() {
       })
       .subscribe();
   }
+  return true;
 }
 
 async function saveScheduleAttendance(button) {
@@ -3788,20 +3809,39 @@ async function saveScheduleAttendance(button) {
   if (!row) return;
   const status = row.querySelector("[data-attendance-status]")?.value;
   const reason = row.querySelector("[data-attendance-reason]")?.value.trim() || "";
-  if (!["Asiste", "No asiste", "Llegada tarde", "Día libre"].includes(status)) {
+  if (!["Asiste", "No asiste", "Llegada tarde", "Libre"].includes(status)) {
     return showToast("Selecciona un estado de asistencia válido.");
   }
   button.disabled = true;
-  const { error } = await sb.rpc("mark_schedule_attendance", {
-    p_staff_id: Number(row.dataset.attendanceStaff),
-    p_work_date: $("scheduleViewDate")?.value || todayISO(),
-    p_status: status,
-    p_reason: reason,
-  });
-  button.disabled = false;
-  if (error) return showToast(`No se pudo guardar la asistencia: ${error.message}`);
-  showToast("Asistencia guardada.");
-  await loadScheduleModule();
+  const staffId = Number(row.dataset.attendanceStaff);
+  const workDate = $("scheduleViewDate")?.value || todayISO();
+  try {
+    const { data: attendanceId, error } = await sb.rpc("mark_schedule_attendance", {
+      p_staff_id: staffId,
+      p_work_date: workDate,
+      p_status: status,
+      p_reason: reason,
+    });
+    if (error) throw error;
+    if (!attendanceId) throw new Error("La función no devolvió el identificador de asistencia.");
+    const refreshed = await loadScheduleModule();
+    if (!refreshed) throw new Error("No se pudo verificar el registro después de guardarlo.");
+    const savedRecord = state.scheduleAttendance.find((record) =>
+      Number(record.staff_id) === staffId &&
+      String(record.store_id) === String(row.querySelector("[data-assign-store]")?.dataset.assignStore) &&
+      record.work_date === workDate &&
+      record.status === status
+    );
+    if (!savedRecord) {
+      throw new Error("El registro no aparece al volver a consultar la asistencia. Verifica las políticas RLS.");
+    }
+    showToast(`Asistencia guardada para ${row.cells[0]?.textContent?.trim() || "la persona"}.`);
+  } catch (error) {
+    console.error("Error guardando o verificando la asistencia:", error);
+    showToast(`No se pudo confirmar el guardado de asistencia: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function formatVisitDuration(enteredAt, exitedAt) {
@@ -3958,7 +3998,10 @@ async function loadUsers() {
     return;
   }
 
-  state.profiles = data || [];
+  state.profiles = (data || []).map((profile) => ({
+    ...profile,
+    role: normalizeRole(profile.role),
+  }));
   const adminRoleOption = [...($("newRole")?.options || [])].find((option) => option.value === "admin");
   if (adminRoleOption) {
     const adminCount = state.profiles.filter((profile) => profile.role === "admin").length;
@@ -4102,7 +4145,7 @@ async function loadPendingRegistrationRequests() {
   tbody.innerHTML = (data || []).map((request) => `
     <tr>
       <td><strong>${esc(request.username)}</strong><br>${esc(request.full_name)}</td>
-      <td>${esc(request.identity_number)}<br>${esc(request.employee_id)}</td>
+      <td>${esc(request.identity_number)}</td>
       <td>${esc(request.phone_number)}</td>
       <td><select data-pending-role="${esc(request.user_id)}">${roleOptions}</select></td>
       <td><select data-pending-region="${esc(request.user_id)}"><option value="">Sin región</option>${state.regions.map((region) => `<option value="${region.id}">${esc(region.name)}</option>`).join("")}</select></td>
@@ -4855,34 +4898,22 @@ function resetIdleSessionTimers() {
   if (!state.profile) return;
   stopIdleSessionTimers();
   $("idleWarningDialog")?.close();
-  const allowed = [5, 10, 15, 30];
-  const saved = Number(localStorage.getItem("rio_session_timeout_minutes") || 15);
-  const minutes = allowed.includes(saved) ? saved : 15;
-  const timeoutMs = minutes * 60 * 1000;
   state.idleWarningTimer = setTimeout(() => {
     $("idleWarningDialog")?.showModal();
-  }, Math.max(0, timeoutMs - 60 * 1000));
+  }, Math.max(0, IDLE_TIMEOUT_MS - IDLE_WARNING_LEAD_MS));
   state.idleLogoutTimer = setTimeout(async () => {
     stopIdleSessionTimers();
     $("idleWarningDialog")?.close();
-    await sb.auth.signOut();
+    const { error } = await sb.auth.signOut({ scope: "local" });
+    if (error) console.error("No se pudo limpiar la sesión local al vencer la inactividad:", error);
     state.profile = null;
     state.user = null;
     $("loginError").textContent = "La sesión se cerró por inactividad.";
     showAuthScreen("login");
-  }, timeoutMs);
+  }, IDLE_TIMEOUT_MS);
 }
 
 function initializeIdleSession() {
-  const select = $("idleTimeoutSelect");
-  if (select) {
-    const saved = Number(localStorage.getItem("rio_session_timeout_minutes") || 15);
-    select.value = String([5, 10, 15, 30].includes(saved) ? saved : 15);
-    select.onchange = () => {
-      localStorage.setItem("rio_session_timeout_minutes", select.value);
-      resetIdleSessionTimers();
-    };
-  }
   if (!state.idleActivityListenerBound) {
     let lastPointerActivity = 0;
     const activity = (event) => {
@@ -5021,8 +5052,8 @@ async function bootstrapSession(session, skipMfa = false) {
       showAuthScreen("login");
       return;
     }
-    state.profile = profile;
-    if (profile.must_change_password) {
+    state.profile = { ...profile, role: normalizeRole(profile.role) };
+    if (state.profile.must_change_password) {
       $("passwordChangeError").textContent = "";
       showAuthScreen("password-change");
       return;
@@ -5361,26 +5392,47 @@ function bindEvents() {
     button.disabled = true;
     button.textContent = "Enviando...";
     try {
-      const { data, error } = await sb.functions.invoke("register-pending-user", {
-        body: {
+      const { data: sessionData } = await sb.auth.getSession();
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/register-pending-user`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": SUPABASE_ANON_KEY,
+          "Authorization": `Bearer ${sessionData.session?.access_token || SUPABASE_ANON_KEY}`,
+        },
+        body: JSON.stringify({
           username: $("registerUsername").value.trim(),
           full_name: $("registerFullName").value.trim(),
           identity_number: $("registerIdentity").value.trim(),
           phone_number: $("registerPhone").value.trim(),
-          employee_id: $("registerEmployeeId").value.trim(),
           password: $("registerPassword").value,
-        },
+        }),
       });
-      if (error) {
-        const details = data?.error || error.message;
-        throw new Error(details);
+      const responseText = await response.text();
+      let data = {};
+      try {
+        data = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        data = { error: responseText };
+      }
+      if (!response.ok) {
+        const detail = data?.error || data?.message || `HTTP ${response.status}`;
+        throw new Error(detail);
       }
       showToast(data?.message || "Solicitud enviada para aprobación.");
       form.reset();
       showAuthScreen("login");
       $("loginError").textContent = "Solicitud pendiente de aprobación por Administración.";
     } catch (error) {
-      errorEl.textContent = `No se pudo enviar la solicitud: ${error.message}`;
+      console.error("Fallo en register-pending-user:", {
+        message: error?.message,
+        name: error?.name,
+        cause: error?.cause,
+      });
+      const networkFailure = error instanceof TypeError;
+      errorEl.textContent = networkFailure
+        ? "No se pudo conectar con el servicio de registro. Verifica tu conexión y que la función Edge esté desplegada con el dominio en ALLOWED_ORIGINS."
+        : `No se pudo enviar la solicitud: ${error.message}`;
     } finally {
       button.disabled = false;
       button.textContent = "Enviar solicitud";
@@ -5497,7 +5549,10 @@ function bindEvents() {
   document.querySelectorAll("[data-close-dialog]").forEach((button) => {
     button.addEventListener("click", () => $(button.dataset.closeDialog)?.close());
   });
-  $("keepSessionBtn")?.addEventListener("click", resetIdleSessionTimers);
+  $("keepSessionBtn")?.addEventListener("click", () => {
+    resetIdleSessionTimers();
+    $("idleWarningDialog")?.close();
+  });
   $("idleLogoutBtn")?.addEventListener("click", async () => {
     stopIdleSessionTimers();
     $("idleWarningDialog")?.close();
@@ -6315,8 +6370,14 @@ function bindEvents() {
         ? schemaFields.filter((field) => {
           const text = `${field.key || ""} ${field.label || ""}`.toLowerCase();
           if (/gerente|gerencia/.test(text)) return false;
+        if (/involucrad/.test(text)) return false;
           if (consumptionBreakage) return false;
           return !/averiad|rotur/.test(text);
+        })
+      : tpl.code === "HUR-REG"
+        ? schemaFields.filter((field) => {
+          const text = `${field.key || ""} ${field.label || ""}`.toLowerCase();
+          return !/involucrad.*desvi|desvi.*involucrad|indicador.*desviaci/.test(text);
         })
         : schemaFields;
     if (!fields.length && !consumptionBreakage) {
@@ -6413,12 +6474,11 @@ function bindEvents() {
     "HUR-REG": `
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px">
         <label class="field-label">¿INVOLUCRADO REINCIDENTE?<select id="hurReincidente" name="hur_reincidente"><option value="no">No</option><option value="si">Sí</option></select></label>
-        <label class="field-label">INDICADOR DE DESVIACIÓN<select id="hurDesviado" name="hur_desviado"><option value="no_aplica">No aplica</option><option value="desviado">Desviado</option></select></label>
       </div>
       <label class="field-label" style="margin-top:10px">FOTO DEL INVOLUCRADO<input type="file" id="hurFotoInvolucrado" accept="image/*" capture="environment" data-foto-preview="hurFotoPreview" /><div class="foto-preview-grid" id="hurFotoPreview"></div></label>
       <label class="field-label" style="margin-top:8px">OBSERVACIÓN DETALLADA<textarea id="hurObservacion" name="hur_observacion_detallada" rows="3"></textarea></label>
       <label class="field-label" style="margin-top:8px">REPORTE DEL SUPERVISOR (PRUEBA)<textarea id="hurReporteSupervisor" name="hur_reporte_supervisor" rows="2"></textarea></label>
-      <div id="hurMedidasWrap" style="display:none;margin-top:8px"><label class="field-label">MEDIDAS CORRECTIVAS<textarea id="hurMedidas" name="hur_medidas_correctivas" rows="2"></textarea></label></div>`,
+      `,
     "CON-REG": `
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px">
         <label class="field-label">¿PRODUCTO REINCIDENTE?<select id="conReincidente" name="con_reincidente"><option value="no">No</option><option value="si">Sí</option></select></label>
@@ -6888,8 +6948,6 @@ function bindEvents() {
         window._uploadedFotoUrls.conFotoAveria = [];
         form.reset();
         form.querySelectorAll(".foto-preview-grid").forEach((g) => { g.innerHTML = ""; });
-        const medidasWrap = document.getElementById("hurMedidasWrap");
-        if (medidasWrap) medidasWrap.style.display = "none";
         fillDynamicActorFields(parseSchema(tpl.schema_json), form);
         await loadClientCountsByStore();
         if (typeof window.refreshDashboardIndicators === "function") {
@@ -7756,13 +7814,6 @@ sb.auth.onAuthStateChange((_event, session) => {
   };
   renderCfRows();
 })();
-
-/* TOGGLE: medidas correctivas visibles solo si el hurto está marcado como "desviado" */
-document.addEventListener("change", (e) => {
-  if (e.target.id !== "hurDesviado") return;
-  const wrap = $("hurMedidasWrap");
-  if (wrap) wrap.style.display = e.target.value === "desviado" ? "" : "none";
-});
 
 /* ════════════════════════════════════════════
    MÓDULO: FOTO UPLOAD — Preview + Supabase Storage
