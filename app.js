@@ -7011,18 +7011,19 @@ sb.auth.onAuthStateChange((_event, session) => {
 // Pestañas de la sección Usuarios. Va aquí y no inline en index.html porque la
 // CSP de vercel.json (script-src 'self' https://unpkg.com) bloquea scripts inline.
 (function initUsersTabs() {
-  const bar = document.querySelector(".users-tabs-bar");
-  if (!bar) return;
+  const usersPage = $("page-usuarios");
+  const bar = usersPage?.querySelector(".users-tabs-bar");
+  if (!usersPage || !bar) return;
   bar.addEventListener("click", (event) => {
-    const btn = event.target.closest(".users-tab");
+    const btn = event.target instanceof Element ? event.target.closest(".users-tab") : null;
     if (!btn) return;
     const tab = btn.dataset.tab;
     bar.querySelectorAll(".users-tab").forEach((b) => {
       const isActive = b === btn;
       b.classList.toggle("active", isActive);
-      b.setAttribute("aria-selected", isActive ? "true" : "false");
+      b.setAttribute("aria-pressed", isActive ? "true" : "false");
     });
-    document.querySelectorAll(".users-tab-panel").forEach((panel) => {
+    usersPage.querySelectorAll(".users-tab-panel").forEach((panel) => {
       panel.classList.toggle("active", panel.dataset.tabPanel === tab);
     });
   });
