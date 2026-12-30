@@ -261,7 +261,10 @@ async function loadNotificationCenter() {
     .order("created_at", { ascending: false })
     .limit(100);
   if (error) {
-    $("notificationCenterMeta").textContent = `No se pudieron cargar los avisos: ${error.message}`;
+    const missingTable = /relation .* does not exist|PGRST205|404/i.test(`${error.message || ""} ${error.code || ""}`);
+    $("notificationCenterMeta").textContent = missingTable
+      ? "Pendiente: ejecuta pilot-notifications-and-workflow.sql en Supabase."
+      : `No se pudieron cargar los avisos: ${error.message}`;
     return;
   }
   state.userNotifications = data || [];
@@ -2560,11 +2563,11 @@ window.refreshArqueosModule = async () => {
   }
 
   try {
-    const fields =
+    let fields =
       "id, store_id, arqueo_number, invoice_number, payment_reference, received_usd, received_bs, " +
       "opening_observation, visual_usd, visual_bs, visual_observation, received_by, " +
       "received_by_name, visual_by, visual_by_name, status, created_at, visual_at";
-    const [pending, history] = await Promise.all([
+    let [pending, history] = await Promise.all([
       fetchCashRows("cash_arqueos", fields, storeIds, "created_at", "pending_visual"),
       fetchCashRows("cash_arqueos", fields, storeIds, "created_at", "", 30),
     ]);
@@ -2616,6 +2619,53 @@ window.refreshArqueosModule = async () => {
     updateArqueoVisualSummary();
   } catch (error) {
     console.error("Error cargando arqueos:", error);
+    if (/invoice_number|column/i.test(error.message || "")) {
+      try {
+        const baseFields =
+          "id, store_id, arqueo_number, payment_reference, received_usd, received_bs, " +
+          "opening_observation, visual_usd, visual_bs, visual_observation, received_by, " +
+          "received_by_name, visual_by, visual_by_name, status, created_at, visual_at";
+        const [pending, history] = await Promise.all([
+          fetchCashRows("cash_arqueos", baseFields, storeIds, "created_at", "pending_visual"),
+          fetchCashRows("cash_arqueos", baseFields, storeIds, "created_at", "", 30),
+        ]);
+        state.arqueos = Array.from(
+          new Map([...pending, ...history].map((record) => [String(record.id), record])).values()
+        );
+        if ($("arqueoPendingCount")) $("arqueoPendingCount").textContent = formatNum(pending.length);
+        fillPendingCashSelect(
+          "arqPendingSelect",
+          pending,
+          (record) => {
+            const store = state.visibleStores.find((item) => String(item.id) === String(record.store_id));
+            return `${store?.name || "Tienda"} · ${record.arqueo_number} · ${formatCashAmount(record.received_usd, "$")}`;
+          },
+          pending.length ? "Selecciona un arqueo pendiente..." : "No hay arqueos pendientes."
+        );
+        const storeMap = new Map(state.visibleStores.map((store) => [String(store.id), store.name]));
+        renderCashHistory(
+          "arqueosHistoryTable",
+          history,
+          [
+            (record) => record.arqueo_number,
+            () => "—",
+            (record) => storeMap.get(String(record.store_id)) || "—",
+            (record) => `${formatCashAmount(record.received_usd, "$")} / ${formatCashAmount(record.received_bs, "Bs")}`,
+            (record) => record.visual_usd == null
+              ? "Pendiente"
+              : `${formatCashAmount(record.visual_usd, "$")} / ${formatCashAmount(record.visual_bs, "Bs")}`,
+            (record) => record.visual_by_name || record.received_by_name || getCashActorName(record.visual_by || record.received_by),
+            (record) => arqueoStatusLabel(record),
+          ],
+          "Sin arqueos registrados."
+        );
+        updateArqueoVisualSummary();
+        showToast("Arqueos cargados. Ejecuta la migración piloto para habilitar Número de factura.");
+        return;
+      } catch (retryError) {
+        console.error("Error cargando arqueos sin invoice_number:", retryError);
+      }
+    }
     ["arqueoPendingCount", "arqueoReconciledCount", "arqueoDifferenceCount"].forEach((id) => {
       if ($(id)) $(id).textContent = "—";
     });
@@ -4365,15 +4415,22 @@ function bindEvents() {
     const button = $("arqueoRecepcionForm").querySelector('[type="submit"]');
     if (button) button.disabled = true;
     try {
-      const { error } = await sb.from("cash_arqueos").insert({
+      const invoiceNumber = $("arqInvoiceNumber").value.trim() || null;
+      let payload = {
         store_id: storeId,
         arqueo_number: $("arqNumero").value.trim(),
-        invoice_number: $("arqInvoiceNumber").value.trim() || null,
         payment_reference: $("arqRef").value.trim(),
         received_usd: receivedUsd,
         received_bs: receivedBs,
         opening_observation: $("arqObsOpen").value.trim() || null,
+      };
+      let { error } = await sb.from("cash_arqueos").insert({
+        ...payload,
+        invoice_number: invoiceNumber,
       });
+      if (error && /invoice_number|column/i.test(error.message || "")) {
+        ({ error } = await sb.from("cash_arqueos").insert(payload));
+      }
       if (error) throw error;
       $("arqueoRecepcionForm").reset();
       await window.refreshArqueosModule();
