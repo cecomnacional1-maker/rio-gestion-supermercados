@@ -23,9 +23,6 @@ const state = {
   scheduleShifts: [],
   scheduleStaff: [],
   scheduleAssignments: [],
-  scheduleAttendance: [],
-  scheduleAttendanceChannel: null,
-  adHocDurationTimer: null,
   bcvRate: Number(localStorage.getItem("rio_bcv_rate") || 0),
   audioCtx: null,
   alarmInterval: null,
@@ -33,17 +30,6 @@ const state = {
   operationEventChannel: null,
   operationNotificationChannel: null,
   operationNotifications: [],
-  userNotifications: [],
-  notificationChannel: null,
-  notificationReminderTimer: null,
-  localNotifications: [],
-  photoGalleries: new Map(),
-  photoGallerySequence: 0,
-  photoGalleryItems: [],
-  photoGalleryIndex: 0,
-  installPrompt: null,
-  visitWorkflowChannel: null,
-  visitDurationTimer: null,
   afluenciaGroup: "day",
   afluenciaCsvRows: [],
   historyRows: [],
@@ -61,11 +47,6 @@ const ROLE_LABELS = {
   supervisor: "Supervisor de Tienda",
   operator: "Operador",
   inspector: "Inspector",
-  cecom_operator: "Operador CENDI",
-  gerente: "Gerente Nacional",
-  gerente_nacional: "Gerente Nacional",
-  manager: "Gerente Nacional",
-  national_manager: "Gerente Nacional",
 };
 
 const DEFAULT_POSITIONS = ["Supervisor PCP", "Operador CECOM", "Inspector PCP"];
@@ -75,7 +56,7 @@ const FORMAT_META = {
   "CLI-CNT": {
     eyebrow: "AFUENCIA · CORTES MILITARES",
     title: "Conteo de clientes",
-    subtitle: "Registra de forma independiente los cuatro tramos del día, en el horario configurado.",
+    subtitle: "Registro por franjas (12:00, 15:00, 18:00, 22:00 y 00:00 opcional).",
     summaryTitle: "Conteo por tienda",
   },
   "HUR-REG": {
@@ -199,7 +180,6 @@ async function fetchBcvRate() {
     rateInput.value = state.bcvRate.toFixed(4);
     updateCfUsdPreview();
   }
-  updateArqueoUsdPreviews();
 }
 
 function showToast(msg) {
@@ -208,333 +188,6 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.add("show");
   setTimeout(() => el.classList.remove("show"), 3200);
-}
-
-function initializePwa() {
-  const installButton = $("installAppBtn");
-  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
-    navigator.serviceWorker.register("./sw.js").catch((error) => {
-      console.error("No se pudo registrar el Service Worker:", error);
-    });
-  }
-  window.addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    state.installPrompt = event;
-    if (installButton) installButton.hidden = false;
-  });
-  window.addEventListener("appinstalled", () => {
-    state.installPrompt = null;
-    if (installButton) installButton.hidden = true;
-    showToast("Río Gestión se instaló correctamente.");
-  });
-  installButton?.addEventListener("click", async () => {
-    if (state.installPrompt) {
-      state.installPrompt.prompt();
-      const { outcome } = await state.installPrompt.userChoice;
-      if (outcome === "accepted") showToast("Instalación iniciada.");
-      state.installPrompt = null;
-      installButton.hidden = true;
-      return;
-    }
-    if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) {
-      $("iosInstallDialog")?.showModal();
-      return;
-    }
-    showToast("Para instalar, abre el menú del navegador y selecciona Instalar aplicación o Agregar a pantalla de inicio.");
-  });
-  if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream &&
-      !window.navigator.standalone && installButton) {
-    installButton.hidden = false;
-  }
-}
-
-function registerPhotoGallery(items, metadata = {}) {
-  const usableItems = (items || []).filter((item) => item?.url);
-  if (!usableItems.length) return "";
-  const key = `gallery-${++state.photoGallerySequence}`;
-  state.photoGalleries.set(key, {
-    items: usableItems,
-    metadata,
-  });
-  return `<button type="button" class="button button-soft photo-gallery-button" data-open-photo-gallery="${key}">Ver fotos (${usableItems.length})</button>`;
-}
-
-function openPhotoGallery(key, startIndex = 0) {
-  const gallery = state.photoGalleries.get(key);
-  const modal = $("photoGalleryModal");
-  if (!gallery || !modal) return;
-  state.photoGalleryItems = gallery.items;
-  state.photoGalleryMeta = gallery.metadata;
-  state.photoGalleryIndex = Math.max(0, Math.min(startIndex, gallery.items.length - 1));
-  renderPhotoGalleryImage();
-  modal.showModal();
-}
-
-function renderPhotoGalleryImage() {
-  const item = state.photoGalleryItems[state.photoGalleryIndex];
-  if (!item) return;
-  const image = $("photoGalleryImage");
-  const spinner = $("photoGallerySpinner");
-  const error = $("photoGalleryError");
-  image.hidden = true;
-  error.hidden = true;
-  spinner.hidden = false;
-  image.onload = () => {
-    spinner.hidden = true;
-    image.hidden = false;
-  };
-  image.onerror = () => {
-    spinner.hidden = true;
-    error.hidden = false;
-  };
-  image.src = item.url;
-  image.alt = item.alt || "Evidencia fotográfica";
-  $("photoGalleryTitle").textContent = item.title || "Evidencia fotográfica";
-  const meta = state.photoGalleryMeta || {};
-  $("photoGalleryMeta").textContent = [
-    meta.store,
-    meta.date,
-    meta.reference,
-  ].filter(Boolean).join(" · ") || item.filename || "";
-  $("photoGalleryCounter").textContent = `${state.photoGalleryIndex + 1} de ${state.photoGalleryItems.length}`;
-  $("photoGalleryPrevious").disabled = state.photoGalleryItems.length < 2;
-  $("photoGalleryNext").disabled = state.photoGalleryItems.length < 2;
-  const filename = item.filename || `evidencia_${safeFilename(meta.reference || "registro")}_${safeFilename(meta.date || todayISO())}.jpg`;
-  $("photoGalleryDownload").setAttribute("download", filename);
-  $("photoGalleryDownload").href = item.url;
-}
-
-function safeFilename(value) {
-  return String(value || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 60) || "registro";
-}
-
-function bindPhotoGallery() {
-  document.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-open-photo-gallery]");
-    if (button) openPhotoGallery(button.dataset.openPhotoGallery);
-  });
-  $("photoGalleryClose")?.addEventListener("click", () => $("photoGalleryModal").close());
-  $("photoGalleryPrevious")?.addEventListener("click", () => {
-    state.photoGalleryIndex = (state.photoGalleryIndex - 1 + state.photoGalleryItems.length) % state.photoGalleryItems.length;
-    renderPhotoGalleryImage();
-  });
-  $("photoGalleryNext")?.addEventListener("click", () => {
-    state.photoGalleryIndex = (state.photoGalleryIndex + 1) % state.photoGalleryItems.length;
-    renderPhotoGalleryImage();
-  });
-  $("photoGalleryDownload")?.addEventListener("click", async (event) => {
-    const item = state.photoGalleryItems[state.photoGalleryIndex];
-    if (!item?.url) return;
-    event.preventDefault();
-    try {
-      const response = await fetch(item.url);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const blobUrl = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = $("photoGalleryDownload").download;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
-    } catch (error) {
-      console.warn("Descarga directa de evidencia falló; se abre la foto en otra pestaña.", error);
-      window.open(item.url, "_blank", "noopener,noreferrer");
-      showToast("No se pudo descargar automáticamente. Se abrió la foto para guardarla manualmente.");
-    }
-  });
-  document.addEventListener("keydown", (event) => {
-    if (!$("photoGalleryModal")?.open) return;
-    if (event.key === "ArrowRight") $("photoGalleryNext")?.click();
-    if (event.key === "ArrowLeft") $("photoGalleryPrevious")?.click();
-  });
-}
-
-function playNotificationAlarm() {
-  if (localStorage.getItem("rio_notification_sound") !== "true") return;
-  try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    state.audioCtx ||= new AudioContextClass();
-    const oscillator = state.audioCtx.createOscillator();
-    const gain = state.audioCtx.createGain();
-    oscillator.frequency.value = 740;
-    gain.gain.value = 0.045;
-    oscillator.connect(gain);
-    gain.connect(state.audioCtx.destination);
-    oscillator.start();
-    oscillator.stop(state.audioCtx.currentTime + 0.22);
-  } catch (error) {
-    console.warn("No se pudo reproducir la alarma de notificación:", error);
-  }
-}
-
-async function showSystemNotification(title, body) {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  try {
-    if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
-      const registration = await navigator.serviceWorker.ready;
-      await registration.showNotification(title, {
-        body,
-        tag: "rio-gestion-notification",
-        icon: "./pwa/icon-192.svg",
-        data: { url: "./" },
-      });
-      return;
-    }
-    new Notification(title, { body, tag: "rio-gestion-notification" });
-  } catch (error) {
-    console.warn("No se pudo mostrar la notificación del sistema:", error);
-  }
-}
-
-function renderNotificationCenter() {
-  const list = $("notificationCenterList");
-  if (!list) return;
-  const entries = [...state.localNotifications, ...state.userNotifications];
-  const unread = state.userNotifications.filter((item) => !item.read_at).length;
-  const badge = $("notificationUnreadBadge");
-  if (badge) {
-    badge.hidden = unread === 0;
-    badge.textContent = String(unread);
-  }
-  $("notificationCenterMeta").textContent = `${entries.length} aviso(s); ${unread} sin leer.`;
-  if (!entries.length) {
-    list.innerHTML = '<p class="history-notice">No hay avisos recientes.</p>';
-    return;
-  }
-  list.replaceChildren();
-  entries.forEach((item) => {
-    const article = document.createElement("article");
-    article.className = `notification-center-item${item.read_at ? "" : " is-unread"}`;
-    const title = document.createElement("strong");
-    title.textContent = item.title || "Aviso";
-    const message = document.createElement("p");
-    message.textContent = item.message || "";
-    const date = document.createElement("small");
-    date.textContent = new Date(item.created_at || Date.now()).toLocaleString("es-VE");
-    article.append(title, message, date);
-    list.append(article);
-  });
-}
-
-async function loadNotificationCenter() {
-  if (!state.profile?.id) return;
-  const { data, error } = await sb.from("user_notifications")
-    .select("id,type,title,message,metadata,created_at,read_at")
-    .eq("user_id", state.profile.id)
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (error) {
-    const missingTable = /relation .* does not exist|PGRST205|404/i.test(`${error.message || ""} ${error.code || ""}`);
-    $("notificationCenterMeta").textContent = missingTable
-      ? "Pendiente: ejecuta pilot-notifications-and-workflow.sql en Supabase."
-      : `No se pudieron cargar los avisos: ${error.message}`;
-    return;
-  }
-  state.userNotifications = data || [];
-  renderNotificationCenter();
-}
-
-function subscribeUserNotifications() {
-  if (!state.profile?.id || state.notificationChannel) return;
-  state.notificationChannel = sb.channel(`user-notifications-${state.profile.id}`)
-    .on("postgres_changes", {
-      event: "INSERT",
-      schema: "public",
-      table: "user_notifications",
-      filter: `user_id=eq.${state.profile.id}`,
-    }, (payload) => {
-      const notice = payload.new;
-      state.userNotifications.unshift(notice);
-      state.userNotifications = state.userNotifications.slice(0, 100);
-      renderNotificationCenter();
-      playNotificationAlarm();
-      showSystemNotification(notice.title, notice.message);
-    })
-    .subscribe();
-}
-
-async function checkCountReminders() {
-  if (!["operator", "supervisor"].includes(state.profile?.role) || !state.profile.store_id) return;
-  const now = new Date();
-  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const settings = Array.from(document.querySelectorAll("[data-count-reminder]"));
-  const due = settings.filter((input) => input.value === time);
-  if (!due.length) return;
-  const today = todayISO();
-  for (const input of due) {
-    const index = Number(input.dataset.countReminder);
-    const sentKey = `rio_count_reminder_${state.profile.id}_${today}_${index}`;
-    if (localStorage.getItem(sentKey)) continue;
-    const { data: template, error: templateError } = await sb.from("form_templates")
-      .select("id").eq("code", "CLI-CNT").maybeSingle();
-    if (templateError || !template?.id) {
-      console.warn("No se pudo comprobar el recordatorio de conteo:", templateError);
-      continue;
-    }
-    const { data: reports, error } = await sb.from("form_submissions")
-      .select("answers_json")
-      .eq("template_id", template.id)
-      .eq("store_id", state.profile.store_id)
-      .gte("submitted_at", new Date(`${today}T00:00:00`).toISOString())
-      .lte("submitted_at", new Date(`${today}T23:59:59.999`).toISOString())
-      .order("submitted_at", { ascending: false })
-      .limit(1);
-    if (error) {
-      console.warn("No se pudo revisar el tramo de conteo:", error);
-      continue;
-    }
-    const values = reports?.[0]?.answers_json?.count_block_values || {};
-    if (values[index] !== undefined && values[index] !== null && values[index] !== "") continue;
-    const message = `Es hora de cargar el tramo ${index + 1} del Conteo de Clientes.`;
-    const item = { title: "Recordatorio de conteo", message, created_at: new Date().toISOString(), read_at: null };
-    state.localNotifications.unshift(item);
-    state.localNotifications = state.localNotifications.slice(0, 20);
-    localStorage.setItem(sentKey, "1");
-    renderNotificationCenter();
-    playNotificationAlarm();
-    showSystemNotification(item.title, item.message);
-  }
-}
-
-function initNotificationPreferences() {
-  const reminderSettings = $("countReminderSettings");
-  if (reminderSettings) reminderSettings.hidden = !["operator", "supervisor"].includes(state.profile?.role);
-  const sound = $("notificationSoundEnabled");
-  if (sound) {
-    sound.checked = localStorage.getItem("rio_notification_sound") === "true";
-    sound.addEventListener("change", () => localStorage.setItem("rio_notification_sound", String(sound.checked)));
-  }
-  document.querySelectorAll("[data-count-reminder]").forEach((input) => {
-    input.value = localStorage.getItem(`rio_count_reminder_${input.dataset.countReminder}`) || "";
-    input.addEventListener("change", () => localStorage.setItem(`rio_count_reminder_${input.dataset.countReminder}`, input.value));
-  });
-  $("notificationPermissionBtn")?.addEventListener("click", async () => {
-    if (!("Notification" in window)) return showToast("Este navegador no permite notificaciones del sistema.");
-    try {
-      const permission = await Notification.requestPermission();
-      showToast(permission === "granted" ? "Avisos del sistema activados." : "El permiso de notificaciones no fue concedido.");
-    } catch (error) {
-      showToast(`No se pudo solicitar el permiso: ${error.message}`);
-    }
-  });
-  $("notificationMarkAllRead")?.addEventListener("click", async () => {
-    const ids = state.userNotifications.filter((item) => !item.read_at).map((item) => item.id);
-    if (!ids.length) return;
-    const { error } = await sb.from("user_notifications")
-      .update({ read_at: new Date().toISOString() })
-      .in("id", ids);
-    if (error) return showToast(`No se pudieron marcar los avisos: ${error.message}`);
-    await loadNotificationCenter();
-  });
-  if (state.notificationReminderTimer) window.clearInterval(state.notificationReminderTimer);
-  state.notificationReminderTimer = window.setInterval(checkCountReminders, 30_000);
 }
 
 function todayISO() {
@@ -546,23 +199,6 @@ function formatNum(n) {
 }
 
 function getClientCountCuts(answers = {}) {
-  if (answers.count_block_values && typeof answers.count_block_values === "object") {
-    const cuts = [0, 1, 2, 3].map((index) => Number(answers.count_block_values[index] || 0));
-    cuts.push(0);
-    return {
-      c12: cuts[0], c15: cuts[1], c18: cuts[2], c22: cuts[3], c00: 0,
-      total: cuts.reduce((sum, value) => sum + value, 0),
-    };
-  }
-  if (Number.isInteger(Number(answers.count_block_index)) &&
-      Number(answers.count_block_index) >= 0 && Number(answers.count_block_index) < 4) {
-    const cuts = [0, 0, 0, 0, 0];
-    cuts[Number(answers.count_block_index)] = Number(answers.count_block_value) || 0;
-    return {
-      c12: cuts[0], c15: cuts[1], c18: cuts[2], c22: cuts[3], c00: 0,
-      total: cuts.reduce((sum, value) => sum + value, 0),
-    };
-  }
   const values = Object.entries(answers)
     .filter(([key, value]) => {
       const normalizedKey = key.toLowerCase();
@@ -575,8 +211,8 @@ function getClientCountCuts(answers = {}) {
     })
     .map(([, value]) => Number(value || 0));
 
-  const cuts = values.slice(0, 4);
-  cuts.push(0);
+  const cuts = values.slice(0, 5);
+  while (cuts.length < 5) cuts.push(0);
   return {
     c12: cuts[0],
     c15: cuts[1],
@@ -760,19 +396,9 @@ function setActiveNav(pageId, templateCode = "") {
 }
 
 function switchPage(pageId, templateCode = "") {
-  const role = state.profile?.role;
-  const pageRoles = {
-    "panel-coordinador": ["admin", "coordinator"],
-    planificacion: ["admin", "coordinator"],
-    "visitas-cecom": ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"],
-    "visitas-imprevistas": ["admin", "cecom", "coordinator", "supervisor", "gerente", "manager", "national_manager", "gerente_nacional"],
-    notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
-  };
-  const allowedRoles = pageRoles[pageId];
-  if ((role === "inspector" && pageId !== "recepcion") ||
-      (role === "cecom_operator" && !["recepcion", "rondas"].includes(pageId)) ||
-      (allowedRoles && !allowedRoles.includes(role))) {
-    pageId = role === "inspector" || role === "cecom_operator" ? "recepcion" : "dashboard";
+  const restrictedPages = { inspector: ["recepcion"] }[state.profile?.role];
+  if (restrictedPages && !restrictedPages.includes(pageId)) {
+    pageId = restrictedPages[0];
     templateCode = "";
   }
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
@@ -813,14 +439,6 @@ function switchPage(pageId, templateCode = "") {
     if (state.profile.role === "admin") loadOperationalArchives();
   }
   if (pageId === "recepcion") loadReceptionModule();
-  if (pageId === "notificaciones") loadNotificationCenter();
-  if (pageId === "dashboard" && role === "supervisor") {
-    window.loadSupervisorVisitAlert?.();
-  }
-  if (pageId === "panel-coordinador") window.loadCoordinatorVisitPanel?.();
-  if (pageId === "planificacion") window.loadVisitPlanning?.();
-  if (pageId === "visitas-cecom") window.loadCecomVisitValidation?.();
-  if (pageId === "visitas-imprevistas") window.loadAdHocVisits?.();
 }
 
 function setReceptionTab(tabName) {
@@ -900,18 +518,12 @@ function renderReceptionModule() {
       const invoiceCell = row.stage === "dock" && !readOnly
         ? `<input class="reception-inline-input" data-reception-invoice="${escapeReceptionHtml(row.id)}" value="${escapeReceptionHtml(row.invoice_number || "")}" maxlength="100" aria-label="Factura de ${escapeReceptionHtml(row.unit)}">`
         : escapeReceptionHtml(row.invoice_number || "—");
-      const photoLinks = registerPhotoGallery(
-        (row.photo_paths || []).map((path, index) => ({
-          url: state.receptionPhotoUrls.get(path),
-          filename: `evidencia_${safeFilename(row.invoice_number || row.unit)}_${safeFilename(row.created_at)}_${index + 1}.jpg`,
-          alt: `${row.provider} · ${row.unit}`,
-        })),
-        {
-          store: store?.name || "Tienda",
-          date: formatDateTime(row.created_at),
-          reference: row.invoice_number || row.unit,
-        }
-      ) || "—";
+      const photoLinks = (row.photo_paths || []).map((path, index) => {
+        const signedUrl = state.receptionPhotoUrls.get(path);
+        return signedUrl
+          ? `<a href="${escapeReceptionHtml(signedUrl)}" target="_blank" rel="noopener noreferrer">Foto ${index + 1}</a>`
+          : "";
+      }).filter(Boolean).join(" · ") || "—";
       return `<tr>
         <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
         <td>${escapeReceptionHtml(store?.name || "—")}</td>
@@ -930,18 +542,12 @@ function renderReceptionModule() {
   if (historyTable) {
     historyTable.innerHTML = [...rows].reverse().map((row) => {
       const store = storeById.get(String(row.store_id));
-      const photoLinks = registerPhotoGallery(
-        (row.photo_paths || []).map((path, index) => ({
-          url: state.receptionPhotoUrls.get(path),
-          filename: `evidencia_${safeFilename(row.invoice_number || row.unit)}_${safeFilename(row.created_at)}_${index + 1}.jpg`,
-          alt: `${row.provider} · ${row.unit}`,
-        })),
-        {
-          store: store?.name || "Tienda",
-          date: formatDateTime(row.created_at),
-          reference: row.invoice_number || row.unit,
-        }
-      ) || "—";
+      const photoLinks = (row.photo_paths || []).map((path, index) => {
+        const signedUrl = state.receptionPhotoUrls.get(path);
+        return signedUrl
+          ? `<a href="${escapeReceptionHtml(signedUrl)}" target="_blank" rel="noopener noreferrer">Foto ${index + 1}</a>`
+          : "";
+      }).filter(Boolean).join(" · ") || "—";
       return `<tr>
         <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
         <td>${escapeReceptionHtml(store?.name || "—")}</td>
@@ -1056,14 +662,6 @@ async function submitReceptionMovement(event) {
   if (!storeId || !state.visibleStores.some((store) => Number(store.id) === storeId)) {
     return showToast("Selecciona una ubicación dentro de tu alcance.");
   }
-  const requiredTextFields = [
-    ["receptionProvider", "Proveedor"],
-    ["receptionUnit", "Unidad / placa"],
-    ["receptionDriver", "Conductor"],
-    ["receptionDriverIdentity", "Identificación del conductor"],
-  ];
-  const missingField = requiredTextFields.find(([id]) => !$(id)?.value.trim());
-  if (missingField) return showToast(`${missingField[1]} es obligatorio; no se guardó la llegada.`);
   const submitButton = event.currentTarget.querySelector('button[type="submit"]');
   if (submitButton) submitButton.disabled = true;
   const files = Array.from($("receptionPhotos")?.files || []);
@@ -1277,30 +875,8 @@ function applyRolePermissions() {
   const showUsers = ["admin", "coordinator", "supervisor"].includes(role);
   const usersNav = document.querySelector('.nav-link[data-page="usuarios"]');
   if (usersNav) usersNav.style.display = showUsers ? "" : "none";
-  const roleOnlyPages = {
-    "panel-coordinador": ["admin", "coordinator"],
-    planificacion: ["admin", "coordinator"],
-    "visitas-cecom": ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"],
-    "visitas-imprevistas": ["admin", "cecom", "coordinator", "supervisor", "gerente", "manager", "national_manager", "gerente_nacional"],
-    notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
-  };
-  document.querySelectorAll(".nav-link[data-nav-group]").forEach((link) => {
-    const allowed = roleOnlyPages[link.dataset.page];
-    if (allowed) link.style.display = allowed.includes(role) ? "" : "none";
-  });
-  const supervisorAlert = $("visitSupervisorAlert");
-  if (supervisorAlert && role !== "supervisor") supervisorAlert.hidden = true;
   if (role === "inspector") {
     const allowedPages = ["recepcion"];
-    document.querySelectorAll(".nav-link").forEach((el) => {
-      el.style.display = allowedPages.includes(el.dataset.page) ? "" : "none";
-    });
-    document.querySelectorAll(".sidebar-group-label").forEach((el) => {
-      el.style.display = "none";
-    });
-  }
-  if (role === "cecom_operator") {
-    const allowedPages = ["recepcion", "rondas"];
     document.querySelectorAll(".nav-link").forEach((el) => {
       el.style.display = allowedPages.includes(el.dataset.page) ? "" : "none";
     });
@@ -1344,12 +920,6 @@ function applyRolePermissions() {
     operationNotificationsPanel.style.display =
       ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
   }
-  document.querySelectorAll(".sidebar-group-label[data-nav-group]").forEach((label) => {
-    const group = label.dataset.navGroup;
-    const hasVisibleLink = [...document.querySelectorAll(`.nav-link[data-nav-group="${group}"]`)]
-      .some((link) => link.style.display !== "none");
-    label.style.display = hasVisibleLink ? "" : "none";
-  });
 
   const schedAdmin = $("scheduleAdminCard");
   if (schedAdmin) {
@@ -1380,8 +950,6 @@ function applyRolePermissions() {
   if (role === "inspector") {
     switchPage("recepcion");
   }
-  if (role === "supervisor") window.loadSupervisorVisitAlert?.();
-  window.subscribeVisitWorkflow?.();
 }
 
 async function loadCatalogs() {
@@ -1684,7 +1252,7 @@ async function loadHistoryModule() {
           "visual_usd, visual_bs, opening_observation, visual_observation, received_by_name, " +
           "visual_by_name, status, created_at",
         orderColumn: "created_at",
-        module: "Arqueos de Caja",
+        module: "Arqueos y Pago Móvil",
         recordedBy: (record) => [
           record.received_by_name,
           record.visual_by_name ? `Visual: ${record.visual_by_name}` : "",
@@ -1923,20 +1491,17 @@ function renderRondaRows(rows, signedUrls) {
       row.append(cell);
     });
     const photosCell = document.createElement("td");
-    const galleryButton = registerPhotoGallery(
-      (record.photo_paths || []).map((path, index) => ({
-        url: signedUrls.get(path),
-        alt: `Ronda perimetral ${index + 1}`,
-        filename: `evidencia_ronda_${safeFilename(store?.name || "tienda")}_${safeFilename(record.created_at)}_${index + 1}.jpg`,
-      })),
-      {
-        store: store?.name || `Tienda ${record.store_id}`,
-        date: formatCashDate(record.created_at),
-        reference: record.condition === "con_novedad" ? "Con novedad" : "Ronda",
-      }
-    );
-    if (galleryButton) photosCell.innerHTML = galleryButton;
-    else photosCell.textContent = "Sin fotos disponibles";
+    (record.photo_paths || []).forEach((path, index) => {
+      const signedUrl = signedUrls.get(path);
+      if (!signedUrl) return;
+      const link = document.createElement("a");
+      link.href = signedUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = `Foto ${index + 1}`;
+      photosCell.append(link, document.createTextNode(" "));
+    });
+    if (!photosCell.childNodes.length) photosCell.textContent = "Sin fotos disponibles";
     row.append(photosCell);
     tbody.append(row);
   });
@@ -2500,15 +2065,6 @@ function cashStatusLabel(status) {
   }[status] || status || "—";
 }
 
-function arqueoStatusLabel(record) {
-  if (["Cuadre exacto", "Sobrante", "Faltante"].includes(record.result_status)) return record.result_status;
-  if (record.status !== "with_difference") return cashStatusLabel(record.status);
-  const usdDifference = Math.round((Number(record.visual_usd || 0) - Number(record.received_usd || 0)) * 100) / 100;
-  const bsDifference = Math.round((Number(record.visual_bs || 0) - Number(record.received_bs || 0)) * 100) / 100;
-  if (usdDifference === 0 && bsDifference === 0) return "Cuadre exacto";
-  return usdDifference < 0 || bsDifference < 0 ? "Faltante" : "Sobrante";
-}
-
 async function fetchCashRows(table, columns, storeIds, orderColumn, status = "", limit = 0) {
   const pageSize = 1000;
   const rows = [];
@@ -2707,30 +2263,11 @@ function updateArqueoVisualSummary() {
   const visualBs = Number($("arqCloseBs")?.value);
   const diffUsd = Math.round((visualUsd - Number(record.received_usd)) * 100) / 100;
   const diffBs = Math.round((visualBs - Number(record.received_bs)) * 100) / 100;
-  const rate = Number(state.bcvRate || record.received_exchange_rate || 0);
-  const receivedTotalUsd = Number(record.received_usd || 0) +
-    Number(record.received_usd_calculated ?? (rate > 0 ? Number(record.received_bs || 0) / rate : 0));
-  const visualTotalUsd = visualUsd +
-    (rate > 0 ? Number((visualBs / rate).toFixed(2)) : 0);
-  const totalDifference = rate > 0
-    ? Math.round((visualTotalUsd - receivedTotalUsd) * 100) / 100
-    : diffUsd;
-  const currencyDifferenceWithoutRate = rate <= 0 && diffBs !== 0;
-  const hasDifference = Math.abs(totalDifference) >= 0.01 || currencyDifferenceWithoutRate;
-  const differenceStatus = !hasDifference && !currencyDifferenceWithoutRate
-    ? "Cuadre exacto"
-    : totalDifference < 0 || diffBs < 0 ? "Faltante" : "Sobrante";
-  if ($("arqResultStatus")) {
-    $("arqResultStatus").value = differenceStatus;
-    $("arqResultStatus").dataset.calculatedStatus = differenceStatus;
-  }
+  const hasDifference = diffUsd !== 0 || diffBs !== 0;
   if (preview) {
     preview.textContent =
       `Diferencia: ${formatCashDifference(diffUsd, "$")} / ${formatCashDifference(diffBs, "Bs")}` +
-      (rate > 0
-        ? ` · Total equivalente: ${formatCashDifference(totalDifference, "$")}`
-        : " · Falta una tasa BCV para comparar el total") +
-      (hasDifference ? ` · Estatus: ${differenceStatus}.` : " · Los montos coinciden.");
+      (hasDifference ? " · Se guardará como CON DIFERENCIA." : " · Los montos coinciden.");
     preview.style.color = hasDifference ? "#b42318" : "#176b66";
   }
 }
@@ -2767,31 +2304,12 @@ function updateValijaDeliverySummary() {
   }
 }
 
-function updateArqueoUsdPreviews() {
-  const rate = Number(state.bcvRate || 0);
-  const receivedBs = Number($("arqInitBs")?.value || 0);
-  const visualBs = Number($("arqCloseBs")?.value || 0);
-  const receivedUsd = rate > 0 ? Math.round((receivedBs / rate) * 100) / 100 : null;
-  const visualUsd = rate > 0 ? Math.round((visualBs / rate) * 100) / 100 : null;
-  if ($("arqReceivedUsdPreview")) {
-    $("arqReceivedUsdPreview").textContent = receivedUsd === null
-      ? "Equivalente: ingresa o espera la tasa BCV"
-      : `Equivalente: $${receivedUsd.toFixed(2)} USD`;
-  }
-  if ($("arqVisualUsdPreview")) {
-    $("arqVisualUsdPreview").textContent = visualUsd === null
-      ? "Equivalente: ingresa o espera la tasa BCV"
-      : `Equivalente: $${visualUsd.toFixed(2)} USD`;
-  }
-  updateArqueoVisualSummary();
-}
-
 window.refreshArqueosModule = async () => {
   const storeIds = state.visibleStores.map((store) => store.id);
   if (!storeIds.length) {
     state.arqueos = [];
     fillPendingCashSelect("arqPendingSelect", [], () => "", "No hay arqueos pendientes.");
-    renderCashHistory("arqueosHistoryTable", [], Array(7).fill(() => ""), "No hay tiendas en tu alcance.");
+    renderCashHistory("arqueosHistoryTable", [], Array(6).fill(() => ""), "No hay tiendas en tu alcance.");
     if ($("arqueoPendingCount")) $("arqueoPendingCount").textContent = "0";
     if ($("arqueoReconciledCount")) $("arqueoReconciledCount").textContent = "0";
     if ($("arqueoDifferenceCount")) $("arqueoDifferenceCount").textContent = "0";
@@ -2800,12 +2318,11 @@ window.refreshArqueosModule = async () => {
   }
 
   try {
-    let fields =
-      "id, store_id, arqueo_number, invoice_number, payment_reference, received_usd, received_bs, result_status, " +
-      "received_exchange_rate, visual_exchange_rate, received_usd_calculated, visual_usd_calculated, " +
+    const fields =
+      "id, store_id, arqueo_number, payment_reference, received_usd, received_bs, " +
       "opening_observation, visual_usd, visual_bs, visual_observation, received_by, " +
       "received_by_name, visual_by, visual_by_name, status, created_at, visual_at";
-    let [pending, history] = await Promise.all([
+    const [pending, history] = await Promise.all([
       fetchCashRows("cash_arqueos", fields, storeIds, "created_at", "pending_visual"),
       fetchCashRows("cash_arqueos", fields, storeIds, "created_at", "", 30),
     ]);
@@ -2840,7 +2357,6 @@ window.refreshArqueosModule = async () => {
       history,
       [
         (record) => record.arqueo_number,
-        (record) => record.invoice_number || "—",
         (record) => storeMap.get(String(record.store_id)) || "—",
         (record) => `${formatCashAmount(record.received_usd, "$")} / ${formatCashAmount(record.received_bs, "Bs")}`,
         (record) => record.visual_usd == null
@@ -2850,60 +2366,13 @@ window.refreshArqueosModule = async () => {
           record.visual_by_name ||
           record.received_by_name ||
           getCashActorName(record.visual_by || record.received_by),
-        (record) => arqueoStatusLabel(record),
+        (record) => cashStatusLabel(record.status),
       ],
       "Sin arqueos registrados."
     );
     updateArqueoVisualSummary();
   } catch (error) {
     console.error("Error cargando arqueos:", error);
-    if (/invoice_number|column/i.test(error.message || "")) {
-      try {
-        const baseFields =
-          "id, store_id, arqueo_number, payment_reference, received_usd, received_bs, " +
-          "opening_observation, visual_usd, visual_bs, visual_observation, received_by, " +
-          "received_by_name, visual_by, visual_by_name, status, created_at, visual_at";
-        const [pending, history] = await Promise.all([
-          fetchCashRows("cash_arqueos", baseFields, storeIds, "created_at", "pending_visual"),
-          fetchCashRows("cash_arqueos", baseFields, storeIds, "created_at", "", 30),
-        ]);
-        state.arqueos = Array.from(
-          new Map([...pending, ...history].map((record) => [String(record.id), record])).values()
-        );
-        if ($("arqueoPendingCount")) $("arqueoPendingCount").textContent = formatNum(pending.length);
-        fillPendingCashSelect(
-          "arqPendingSelect",
-          pending,
-          (record) => {
-            const store = state.visibleStores.find((item) => String(item.id) === String(record.store_id));
-            return `${store?.name || "Tienda"} · ${record.arqueo_number} · ${formatCashAmount(record.received_usd, "$")}`;
-          },
-          pending.length ? "Selecciona un arqueo pendiente..." : "No hay arqueos pendientes."
-        );
-        const storeMap = new Map(state.visibleStores.map((store) => [String(store.id), store.name]));
-        renderCashHistory(
-          "arqueosHistoryTable",
-          history,
-          [
-            (record) => record.arqueo_number,
-            () => "—",
-            (record) => storeMap.get(String(record.store_id)) || "—",
-            (record) => `${formatCashAmount(record.received_usd, "$")} / ${formatCashAmount(record.received_bs, "Bs")}`,
-            (record) => record.visual_usd == null
-              ? "Pendiente"
-              : `${formatCashAmount(record.visual_usd, "$")} / ${formatCashAmount(record.visual_bs, "Bs")}`,
-            (record) => record.visual_by_name || record.received_by_name || getCashActorName(record.visual_by || record.received_by),
-            (record) => arqueoStatusLabel(record),
-          ],
-          "Sin arqueos registrados."
-        );
-        updateArqueoVisualSummary();
-        showToast("Arqueos cargados. Ejecuta la migración piloto para habilitar Número de factura.");
-        return;
-      } catch (retryError) {
-        console.error("Error cargando arqueos sin invoice_number:", retryError);
-      }
-    }
     ["arqueoPendingCount", "arqueoReconciledCount", "arqueoDifferenceCount"].forEach((id) => {
       if ($(id)) $(id).textContent = "—";
     });
@@ -3037,7 +2506,6 @@ function populateSelects() {
     "newStore",
     "storeOperationStore",
     "receptionEntryStore",
-    "adhocVisitStore",
   ].forEach((id) => {
     const el = $(id);
     if (el) el.innerHTML = storeOptionsReq;
@@ -3085,10 +2553,7 @@ function populateSelects() {
   }
   const editRole = $("editUserRole");
   if (editRole) {
-    editRole.innerHTML = [
-      "cecom", "cecom_operator", "coordinator", "supervisor", "operator", "inspector",
-      "gerente", "gerente_nacional", "manager", "national_manager",
-    ]
+    editRole.innerHTML = ["cecom", "coordinator", "supervisor", "operator", "inspector"]
       .map((role) => `<option value="${role}">${ROLE_LABELS[role]}</option>`)
       .join("");
   }
@@ -3127,8 +2592,8 @@ function updateNewUserLocationFields() {
   const storeSelect = $("newStore");
   if (!regionField || !storeField || !regionSelect || !storeSelect) return;
 
-  const needsRegion = ["coordinator", "supervisor", "operator", "inspector", "cecom_operator"].includes(role);
-  const needsStore = ["supervisor", "operator", "inspector", "cecom_operator"].includes(role);
+  const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
+  const needsStore = ["supervisor", "operator", "inspector"].includes(role);
   regionField.style.display = needsRegion ? "" : "none";
   storeField.style.display = needsStore ? "" : "none";
   regionSelect.required = needsRegion;
@@ -3154,8 +2619,8 @@ function setEditUserLocationOptions(user = null) {
 
   const previousRegionId = regionSelect.value;
   const previousStoreId = storeSelect.value;
-  const needsRegion = ["coordinator", "supervisor", "operator", "inspector", "cecom_operator"].includes(role);
-  const needsStore = ["supervisor", "operator", "inspector", "cecom_operator"].includes(role);
+  const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
+  const needsStore = ["supervisor", "operator", "inspector"].includes(role);
   regionField.style.display = needsRegion ? "" : "none";
   storeField.style.display = needsStore ? "" : "none";
 
@@ -3183,7 +2648,6 @@ function populateEditUserForm(userId = "") {
 
   select.value = user.id;
   $("editUserFullName").value = user.full_name || "";
-  $("editUserPhoneNumber").value = user.phone_number || "";
   $("editUserColor").value = user.ui_color || "";
   $("editUserRole").value = user.role;
   $("editUserActive").value = String(Boolean(user.active));
@@ -3448,7 +2912,7 @@ function renderScheduleStaffTargets(stores, staffRows, editable) {
   }
 
   if (!stores.length) {
-    setEmptyTableRow(tbody, "No hay tiendas en los filtros seleccionados.", 8);
+    setEmptyTableRow(tbody, "No hay tiendas en los filtros seleccionados.", 5);
     return;
   }
 
@@ -3462,26 +2926,6 @@ function renderScheduleStaffTargets(stores, staffRows, editable) {
     const storeCell = document.createElement("td");
     storeCell.textContent = store.name;
     row.append(storeCell);
-
-    ["inspector_target", "supervisor_target", "operator_target"].forEach((field) => {
-      const cell = document.createElement("td");
-      if (editable) {
-        const input = document.createElement("input");
-        input.className = "sched-target-input";
-        input.type = "number";
-        input.min = "0";
-        input.max = "500";
-        input.step = "1";
-        input.value = String(Number(store[field] || 0));
-        input.setAttribute("aria-label", `${field.replace("_target", "")} requeridos en ${store.name}`);
-        input.dataset.roleTargetStore = String(store.id);
-        input.dataset.roleTargetField = field;
-        cell.append(input);
-      } else {
-        cell.textContent = formatNum(Number(store[field] || 0));
-      }
-      row.append(cell);
-    });
 
     const targetCell = document.createElement("td");
     if (editable) {
@@ -3550,273 +2994,24 @@ function renderScheduleStaffTargets(stores, staffRows, editable) {
       }
     });
   });
-
-  tbody.querySelectorAll("[data-role-target-store]").forEach((input) => {
-    input.addEventListener("change", async () => {
-      const storeId = Number(input.dataset.roleTargetStore);
-      const field = input.dataset.roleTargetField;
-      const target = Number(input.value);
-      if (!["inspector_target", "supervisor_target", "operator_target"].includes(field) ||
-          !Number.isInteger(target) || target < 0 || target > 500) {
-        showToast("La meta por rol debe ser un entero entre 0 y 500.");
-        input.value = String(Number(state.visibleStores.find((store) => Number(store.id) === storeId)?.[field] || 0));
-        return;
-      }
-      const store = state.visibleStores.find((item) => Number(item.id) === storeId);
-      if (!store) return showToast("La tienda ya no está disponible en tu alcance.");
-      const targets = {
-        inspector_target: Number(store.inspector_target || 0),
-        supervisor_target: Number(store.supervisor_target || 0),
-        operator_target: Number(store.operator_target || 0),
-        [field]: target,
-      };
-      input.disabled = true;
-      try {
-        const { error } = await sb.rpc("set_store_role_targets", {
-          p_store_id: storeId,
-          p_inspector_target: targets.inspector_target,
-          p_supervisor_target: targets.supervisor_target,
-          p_operator_target: targets.operator_target,
-        });
-        if (error) throw error;
-        Object.assign(store, targets);
-        showToast("Meta por rol actualizada.");
-        renderScheduleTable();
-      } catch (error) {
-        console.error("Error guardando meta por rol:", error);
-        showToast(`No se pudo guardar la meta: ${error.message || error}`);
-        input.disabled = false;
-      }
-    });
-  });
-}
-
-function renderScheduleAttendance() {
-  const tbody = $("attendanceTable");
-  if (!tbody) return;
-  const storeIds = new Set(getFilteredScheduleStores().map((store) => Number(store.id)));
-  const staff = state.scheduleStaff.filter((person) =>
-    person.active && storeIds.has(Number(person.store_id))
-  );
-  const attendanceByStaff = new Map(
-    state.scheduleAttendance.map((record) => [Number(record.staff_id), record])
-  );
-  const assignmentsByStaff = new Map(
-    state.scheduleAssignments.map((record) => [Number(record.staff_id), record])
-  );
-  const positions = new Map(state.schedulePositions.map((position) => [
-    Number(position.id), position.name,
-  ]));
-  const shifts = new Map(state.scheduleShifts.map((shift) => [
-    Number(shift.id), shift.name,
-  ]));
-  const stores = new Map(state.stores.map((store) => [
-    Number(store.id), store.name,
-  ]));
-  const statusOptions = ["Asiste", "No asiste", "Llegada tarde", "Día libre"];
-  const editable = canEditSchedule();
-  tbody.innerHTML = staff.length ? staff.map((person) => {
-    const attendance = attendanceByStaff.get(Number(person.id));
-    const assignment = assignmentsByStaff.get(Number(person.id));
-    const defaultStatus = assignment?.is_day_off ? "Día libre" : "";
-    const plannedShift = assignment?.is_day_off
-      ? "Día libre"
-      : shifts.get(Number(assignment?.shift_id)) || "Sin turno";
-    return `<tr data-attendance-staff="${esc(person.id)}">
-      <td>${esc(person.full_name)}</td><td>${esc(stores.get(Number(person.store_id)) || "—")}</td>
-      <td>${esc(positions.get(Number(person.position_id)) || "—")}</td><td>${esc(plannedShift)}</td>
-      <td><select class="attendance-select" data-attendance-status required ${editable ? "" : "disabled"}>
-        <option value="">Selecciona</option>${statusOptions.map((status) =>
-          `<option value="${status}" ${((attendance?.status || defaultStatus) === status) ? "selected" : ""}>${status}</option>`
-        ).join("")}
-      </select></td>
-      <td><input class="attendance-reason" data-attendance-reason type="text" maxlength="250"
-        value="${esc(attendance?.reason || "")}" aria-label="Motivo breve" ${editable ? "" : "disabled"}></td>
-      <td><button class="button button-soft" type="button" data-save-attendance ${editable ? "" : "disabled"}>Guardar</button></td>
-    </tr>`;
-  }).join("") : '<tr><td colspan="7">No hay personal activo en el alcance seleccionado.</td></tr>';
-
-  const roles = [
-    { key: "inspector", title: "Inspectores", target: "inspector_target" },
-    { key: "supervisor", title: "Supervisores", target: "supervisor_target" },
-    { key: "operator", title: "Operadores", target: "operator_target" },
-  ];
-  const metrics = $("roleHeadcountMetrics");
-  if (metrics) {
-    metrics.innerHTML = roles.map(({ key, title, target }) => {
-      const members = staff.filter((person) => {
-        const roleName = (positions.get(Number(person.position_id)) || "").toLowerCase();
-        return key === "operator"
-          ? /operador|operator|cecom/.test(roleName)
-          : roleName.includes(key === "inspector" ? "inspector" : "supervisor");
-      });
-      const present = members.filter((person) =>
-        ["Asiste", "Llegada tarde"].includes(attendanceByStaff.get(Number(person.id))?.status)
-      ).length;
-      const required = getFilteredScheduleStores().reduce(
-        (sum, store) => sum + Math.max(0, Number(store[target] || 0)), 0
-      );
-      const targetText = required > 0 ? `${present} / ${required}` : `${present} / Sin meta`;
-      const missing = required > 0 ? Math.max(0, required - present) : "—";
-      return `<article class="metric-card"><div class="metric-top"><span class="metric-label">${title.toUpperCase()}</span></div>
-        <strong class="metric-value">${targetText}</strong><small>Presentes / requeridos · faltan ${missing}</small></article>`;
-    }).join("");
-  }
-
-  const availabilityPanel = $("shiftAvailabilityPanel");
-  if (!availabilityPanel) return;
-  const nationalRoles = ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"];
-  availabilityPanel.style.display = nationalRoles.includes(state.profile?.role) ? "" : "none";
-  if (availabilityPanel.style.display === "none") return;
-  const shiftRows = $("shiftAvailabilityTable");
-  if (!shiftRows) return;
-  const assigned = state.scheduleAssignments.filter((assignment) =>
-    !assignment.is_day_off && storeIds.has(Number(
-      state.scheduleStaff.find((person) => Number(person.id) === Number(assignment.staff_id))?.store_id
-    ))
-  );
-  const presentIds = new Set(state.scheduleAttendance
-    .filter((record) => ["Asiste", "Llegada tarde"].includes(record.status))
-    .map((record) => Number(record.staff_id)));
-  const shiftNames = new Map(state.scheduleShifts.map((shift) => [
-    Number(shift.id), shift.name,
-  ]));
-  const shiftsToShow = state.scheduleShifts.length
-    ? state.scheduleShifts
-    : [{ id: -1, name: "Sin turno configurado" }];
-  shiftRows.innerHTML = shiftsToShow.map((shift) => {
-    const forShift = assigned.filter((assignment) =>
-      Number(assignment.shift_id) === Number(shift.id)
-    );
-    const countRole = (pattern) => {
-      const members = forShift.filter((assignment) => {
-        const person = state.scheduleStaff.find((item) => Number(item.id) === Number(assignment.staff_id));
-        return pattern.test((positions.get(Number(person?.position_id)) || "").toLowerCase());
-      });
-      const present = members.filter((assignment) => presentIds.has(Number(assignment.staff_id))).length;
-      return `${present} presentes / ${members.length} programados`;
-    };
-    return `<tr><td>${esc(shiftNames.get(Number(shift.id)) || shift.name)}</td>
-      <td>${countRole(/supervisor/)}</td><td>${countRole(/operador|operator|cecom/)}</td></tr>`;
-  }).join("");
 }
 
 async function loadScheduleModule() {
   const dateVal = $("scheduleViewDate")?.value || todayISO();
-  const [positionsResult, shiftsResult, staffResult, assignmentsResult, attendanceResult] = await Promise.all([
+  const [{ data: pos }, { data: shifts }, { data: staff }, { data: assigns }] = await Promise.all([
     sb.from("schedule_positions").select("*").eq("active", true).order("name"),
     sb.from("schedule_shifts").select("*").eq("active", true).order("id"),
     sb.from("schedule_staff").select("*").order("full_name"),
     sb.from("schedule_assignments").select("*").eq("work_date", dateVal),
-    sb.from("schedule_attendance").select("staff_id,store_id,status,reason").eq("work_date", dateVal),
   ]);
 
-  const error = [positionsResult, shiftsResult, staffResult, assignmentsResult, attendanceResult]
-    .find((result) => result.error)?.error;
-  if (error) {
-    const attendance = $("attendanceTable");
-    if (attendance) attendance.innerHTML = `<tr><td colspan="7">No se pudo cargar horarios y asistencia: ${esc(error.message)}</td></tr>`;
-    showToast(`Error cargando horarios y asistencia: ${error.message}`);
-    return;
-  }
-  state.schedulePositions = positionsResult.data || [];
-  state.scheduleShifts = shiftsResult.data || [];
-  state.scheduleStaff = staffResult.data || [];
-  state.scheduleAssignments = assignmentsResult.data || [];
-  state.scheduleAttendance = attendanceResult.data || [];
+  state.schedulePositions = pos || [];
+  state.scheduleShifts = shifts || [];
+  state.scheduleStaff = staff || [];
+  state.scheduleAssignments = assigns || [];
 
   populateScheduleDropdowns();
   renderScheduleTable();
-  renderScheduleAttendance();
-  if (!state.scheduleAttendanceChannel) {
-    state.scheduleAttendanceChannel = sb
-      .channel(`schedule-live-${state.profile?.id || "session"}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "schedule_attendance" }, () => {
-        if ($("page-horarios")?.classList.contains("active")) loadScheduleModule();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "schedule_assignments" }, () => {
-        if ($("page-horarios")?.classList.contains("active")) loadScheduleModule();
-      })
-      .subscribe();
-  }
-}
-
-async function saveScheduleAttendance(button) {
-  const row = button.closest("[data-attendance-staff]");
-  if (!row) return;
-  const status = row.querySelector("[data-attendance-status]")?.value;
-  const reason = row.querySelector("[data-attendance-reason]")?.value.trim() || "";
-  if (!["Asiste", "No asiste", "Llegada tarde", "Día libre"].includes(status)) {
-    return showToast("Selecciona un estado de asistencia válido.");
-  }
-  button.disabled = true;
-  const { error } = await sb.rpc("mark_schedule_attendance", {
-    p_staff_id: Number(row.dataset.attendanceStaff),
-    p_work_date: $("scheduleViewDate")?.value || todayISO(),
-    p_status: status,
-    p_reason: reason,
-  });
-  button.disabled = false;
-  if (error) return showToast(`No se pudo guardar la asistencia: ${error.message}`);
-  showToast("Asistencia guardada.");
-  await loadScheduleModule();
-}
-
-function formatVisitDuration(enteredAt, exitedAt) {
-  const start = new Date(enteredAt).getTime();
-  const end = exitedAt ? new Date(exitedAt).getTime() : Date.now();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "—";
-  const minutes = Math.floor((end - start) / 60_000);
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
-async function loadAdHocVisits() {
-  const tbody = $("adhocVisitsTable");
-  if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="7">Cargando visitas…</td></tr>';
-  const { data, error } = await sb
-    .from("ad_hoc_store_visits")
-    .select("id,store_id,visitor_type,visitor_name,reason,entered_at,exited_at,store:stores(name)")
-    .order("entered_at", { ascending: false })
-    .limit(250);
-  if (error) {
-    tbody.innerHTML = `<tr><td colspan="7">No se pudieron cargar las visitas: ${esc(error.message)}</td></tr>`;
-    $("adhocVisitsMeta").textContent = "Aplica la migración pilot-comprehensive-updates.sql.";
-    return;
-  }
-  $("adhocVisitsMeta").textContent = `${data.length} visita(s) registradas.`;
-  if (!state.adHocDurationTimer) {
-    state.adHocDurationTimer = setInterval(() => {
-      if (!$("page-visitas-imprevistas")?.classList.contains("active")) return;
-      document.querySelectorAll("[data-adhoc-duration]").forEach((duration) => {
-        duration.textContent = formatVisitDuration(duration.dataset.adhocDuration, null);
-      });
-    }, 60_000);
-  }
-  tbody.innerHTML = data.length ? data.map((visit) => {
-    const entered = new Date(visit.entered_at);
-    const exited = visit.exited_at ? new Date(visit.exited_at) : null;
-    const open = !exited;
-    return `<tr><td>${visit.visitor_type === "director" ? "Directivo" : "Coordinador"}</td>
-      <td>${esc(visit.visitor_name)}</td><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td>
-      <td>${esc(visit.reason)}</td><td>${entered.toLocaleString("es-VE")}</td>
-      <td>${exited ? `${exited.toLocaleString("es-VE")} · ${formatVisitDuration(visit.entered_at, visit.exited_at)}` : `En tienda · <span data-adhoc-duration="${esc(visit.entered_at)}">${formatVisitDuration(visit.entered_at, null)}</span>`}</td>
-      <td>${open ? `<button class="button button-soft" type="button" data-close-adhoc="${esc(visit.id)}">Registrar salida</button>` : "Cerrada"}</td></tr>`;
-  }).join("") : '<tr><td colspan="7">No hay visitas imprevistas registradas.</td></tr>';
-}
-window.loadAdHocVisits = loadAdHocVisits;
-
-async function closeAdHocVisit(button) {
-  const id = Number(button.dataset.closeAdhoc);
-  if (!id) return;
-  button.disabled = true;
-  const { error } = await sb.rpc("close_ad_hoc_visit", { p_visit_id: id });
-  if (error) {
-    button.disabled = false;
-    return showToast(`No se pudo registrar la salida: ${error.message}`);
-  }
-  showToast("Salida registrada.");
-  await loadAdHocVisits();
 }
 
 function getSelectedFuelStore() {
@@ -3908,7 +3103,7 @@ async function loadUsers() {
   if (!["admin", "coordinator", "supervisor"].includes(state.profile.role)) return;
   const { data, error } = await sb
     .from("profiles")
-    .select("id, username, full_name, phone_number, role, region_id, store_id, active, ui_color")
+    .select("id, username, full_name, role, region_id, store_id, active, ui_color")
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -3996,7 +3191,6 @@ async function loadUsers() {
       <tr>
         <td><strong>${u.username}</strong></td>
         <td>${u.full_name}</td>
-        <td>${esc(u.phone_number || "—")}</td>
         <td>${ROLE_LABELS[u.role] || u.role}</td>
         <td><span class="status-tag ${u.active ? "success" : ""}">${u.active ? "Activo" : "Bloqueado"}</span></td>
         <td>${state.profile.role === "admin"
@@ -4126,7 +3320,7 @@ async function loadControlFinalModule() {
     .limit(100);
 
   if (error) {
-    tbody.innerHTML = `<tr><td colspan="4">Error: ${error.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5">Error: ${error.message}</td></tr>`;
     return;
   }
 
@@ -4136,7 +3330,7 @@ async function loadControlFinalModule() {
   let totalCases = 0;
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="4">Sin registros de control final aún.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5">Sin registros de control final aún.</td></tr>';
   } else {
     tbody.innerHTML = filtered
       .slice(0, 30)
@@ -4153,6 +3347,7 @@ async function loadControlFinalModule() {
         return `
           <tr>
             <td><strong>${storeMap.get(Number(r.store_id)) || `Tienda ${r.store_id}`}</strong></td>
+            <td>${a.tipo_cierre || "Cierre final"}</td>
             <td>${formatNum(bs)} Bs</td>
             <td>${rate > 0 ? rate.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</td>
             <td><strong>$${usd.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
@@ -4430,7 +3625,16 @@ window.refreshDashboardIndicators = async () => {
 
   let totalClientes = 0;
   cliLatest.forEach((ans) => {
-    totalClientes += getClientCountCuts(ans).total;
+    const nums = Object.entries(ans || {})
+      .filter(([k, v]) => {
+        const kl = k.toLowerCase();
+        return (
+          typeof v === "number" ||
+          (!Number.isNaN(Number(v)) && v !== "" && !kl.includes("obs") && !kl.includes("operador"))
+        );
+      })
+      .map(([, v]) => Number(v || 0));
+    totalClientes += nums.slice(0, 5).reduce((a, b) => a + b, 0);
   });
 
   const totalTiendas = dashboardStores.length;
@@ -4765,10 +3969,6 @@ async function initializeAuthenticatedApp() {
   subscribeAlarms();
   subscribeStoreOperationEvents();
   subscribeStoreOperationNotifications();
-  initNotificationPreferences();
-  await loadNotificationCenter();
-  subscribeUserNotifications();
-  checkCountReminders();
 
   if (typeof window.initDynamicFormatsModule === "function") {
     await window.initDynamicFormatsModule();
@@ -4829,8 +4029,6 @@ async function bootstrapSession(session) {
 }
 
 function bindEvents() {
-  initializePwa();
-  bindPhotoGallery();
   const bindFormTabs = (attribute, panels, refreshFunction) => {
     const buttons = document.querySelectorAll(`[${attribute}]`);
     buttons.forEach((button) => {
@@ -4903,9 +4101,6 @@ function bindEvents() {
   ["arqCloseUsd", "arqCloseBs"].forEach((id) => {
     $(id)?.addEventListener("input", updateArqueoVisualSummary);
   });
-  $("arqResultStatus")?.addEventListener("change", updateArqueoVisualSummary);
-  ["arqInitBs", "arqCloseBs"].forEach((id) => $(id)?.addEventListener("input", updateArqueoUsdPreviews));
-  updateArqueoUsdPreviews();
   $("valPendingSelect")?.addEventListener("change", () => {
     const record = state.valijas.find(
       (item) => String(item.id) === String($("valPendingSelect").value)
@@ -4929,24 +4124,18 @@ function bindEvents() {
         !Number.isFinite(receivedBs) || receivedBs < 0) {
       return showToast("Selecciona una tienda e ingresa montos válidos.");
     }
-    if (receivedBs > 0 && !(state.bcvRate > 0)) {
-      return showToast("No se puede registrar un monto en bolívares sin una tasa BCV válida.");
-    }
 
     const button = $("arqueoRecepcionForm").querySelector('[type="submit"]');
     if (button) button.disabled = true;
     try {
-      let payload = {
+      const { error } = await sb.from("cash_arqueos").insert({
         store_id: storeId,
         arqueo_number: $("arqNumero").value.trim(),
         payment_reference: $("arqRef").value.trim(),
         received_usd: receivedUsd,
         received_bs: receivedBs,
-        received_exchange_rate: state.bcvRate > 0 ? state.bcvRate : null,
-        received_usd_calculated: state.bcvRate > 0 ? Number((receivedBs / state.bcvRate).toFixed(2)) : null,
         opening_observation: $("arqObsOpen").value.trim() || null,
-      };
-      const { error } = await sb.from("cash_arqueos").insert(payload);
+      });
       if (error) throw error;
       $("arqueoRecepcionForm").reset();
       await window.refreshArqueosModule();
@@ -4967,15 +4156,6 @@ function bindEvents() {
         !Number.isFinite(visualBs) || visualBs < 0) {
       return showToast("Selecciona un arqueo pendiente e ingresa montos válidos.");
     }
-    const record = state.arqueos.find((item) => String(item.id) === String(id));
-    const rate = Number(state.bcvRate || record?.received_exchange_rate || 0);
-    if (visualBs > 0 && !(rate > 0)) {
-      return showToast("No se puede registrar un monto visual en bolívares sin una tasa BCV válida.");
-    }
-    updateArqueoVisualSummary();
-    if ($("arqResultStatus").value !== $("arqResultStatus").dataset.calculatedStatus) {
-      return showToast("El estatus debe coincidir con la diferencia calculada.");
-    }
 
     const button = $("arqueoVisualForm").querySelector('[type="submit"]');
     if (button) button.disabled = true;
@@ -4985,33 +4165,21 @@ function bindEvents() {
         .update({
           visual_usd: visualUsd,
           visual_bs: visualBs,
-          visual_exchange_rate: rate > 0 ? rate : null,
-          visual_usd_calculated: rate > 0 ? Number((visualBs / rate).toFixed(2)) : null,
-          invoice_number: $("arqInvoiceNumber").value.trim() || null,
-          result_status: $("arqResultStatus").value,
           visual_observation: $("arqObsClose").value.trim() || null,
         })
         .eq("id", Number(id))
         .eq("status", "pending_visual")
-        .select("id, status, result_status")
+        .select("id, status")
         .maybeSingle();
       if (error) throw error;
       if (!data) {
         await window.refreshArqueosModule();
         return showToast("El arqueo ya fue revisado por otro usuario. Actualicé la lista.");
       }
-      const sourceRecord = state.arqueos.find((record) => String(record.id) === String(id)) || {};
-      const differenceStatus = arqueoStatusLabel({
-        ...sourceRecord,
-        status: data.status,
-        result_status: data.result_status,
-        visual_usd: visualUsd,
-        visual_bs: visualBs,
-      });
       $("arqueoVisualForm").reset();
       await window.refreshArqueosModule();
       showToast(data.status === "with_difference"
-        ? `Visual guardado. Estatus: ${differenceStatus}.`
+        ? "Visual guardado. El arqueo quedó marcado CON DIFERENCIA."
         : "Arqueo conciliado correctamente.");
     } catch (error) {
       showToast("Error guardando la visual: " + error.message);
@@ -5256,6 +4424,7 @@ function bindEvents() {
 
     const answers = {
       fecha: $("cfDate")?.value || todayISO(),
+      tipo_cierre: $("cfCloseType")?.value || "Cierre de jornada",
       monto_recuperado_bs: bs,
       tasa_bcv: rate,
       monto_recuperado_usd: usd,
@@ -5296,10 +4465,9 @@ function bindEvents() {
       action: "create",
       username: $("newUsername").value.trim(),
       full_name: $("newFullName").value.trim(),
-      phone_number: $("newPhoneNumber").value.trim() || null,
       password: $("newPassword").value,
       role: $("newRole").value,
-      region_id: $("newRegion").value ? Number($("newRegion").value) : null,
+      region_id: $("newRegion").value || null,
       store_id: $("newStore").value ? Number($("newStore").value) : null,
     };
 
@@ -5327,9 +4495,7 @@ function bindEvents() {
     const role = $("editUserRole").value;
     const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
     const needsStore = ["supervisor", "operator", "inspector"].includes(role);
-    const region_id = needsRegion && $("editUserRegion").value
-      ? Number($("editUserRegion").value)
-      : null;
+    const region_id = needsRegion ? $("editUserRegion").value || null : null;
     const store_id = needsStore ? Number($("editUserStore").value || 0) : null;
     if (needsRegion && !region_id) return showToast("Selecciona la región de la cuenta.");
     if (needsStore && !store_id) return showToast("Selecciona la tienda de la cuenta.");
@@ -5351,7 +4517,6 @@ function bindEvents() {
         action: "update",
         target_user_id: $("editUserSelect").value,
         full_name: $("editUserFullName").value.trim(),
-        phone_number: $("editUserPhoneNumber").value.trim() || null,
         ui_color: $("editUserColor").value.trim() || null,
         role,
         region_id,
@@ -5426,37 +4591,6 @@ function bindEvents() {
 
   $("refreshScheduleBtn")?.addEventListener("click", loadScheduleModule);
   $("scheduleViewDate")?.addEventListener("change", loadScheduleModule);
-  $("attendanceTable")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-save-attendance]");
-    if (button) saveScheduleAttendance(button);
-  });
-  $("adhocVisitForm")?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const storeId = Number($("adhocVisitStore").value);
-    const visitorName = $("adhocVisitorName").value.trim();
-    const reason = $("adhocVisitReason").value.trim();
-    if (!storeId || visitorName.length < 2 || reason.length < 2) {
-      return showToast("Completa visitante, tienda y motivo antes de registrar.");
-    }
-    const button = $("adhocVisitForm").querySelector('[type="submit"]');
-    button.disabled = true;
-    const { error } = await sb.rpc("register_ad_hoc_visit", {
-      p_store_id: storeId,
-      p_visitor_type: $("adhocVisitorType").value,
-      p_visitor_name: visitorName,
-      p_reason: reason,
-    });
-    button.disabled = false;
-    if (error) return showToast(`No se pudo registrar la llegada: ${error.message}`);
-    $("adhocVisitForm").reset();
-    showToast("Llegada registrada.");
-    await loadAdHocVisits();
-  });
-  $("adhocVisitsTable")?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-close-adhoc]");
-    if (button) closeAdHocVisit(button);
-  });
-  $("adhocVisitsRefresh")?.addEventListener("click", loadAdHocVisits);
   $("dashboardApply")?.addEventListener("click", () => window.refreshDashboardIndicators());
   $("dashboardRegion")?.addEventListener("change", () => {
     populateStoreFilter("dashboardStore", "dashboardRegion");
@@ -5596,31 +4730,46 @@ function bindEvents() {
   });
   $("clearOperationalDataBtn")?.addEventListener("click", async () => {
     if (state.profile?.role !== "admin") {
-      return showToast("Solo un administrador puede reiniciar los datos del piloto.");
+      return showToast("Solo un administrador puede borrar registros operativos.");
     }
-    $("pilotResetConfirmation").value = "";
-    $("pilotResetConfirmBtn").disabled = true;
-    $("pilotResetDialog").showModal();
-  });
-  $("pilotResetConfirmation")?.addEventListener("input", (event) => {
-    $("pilotResetConfirmBtn").disabled = event.target.value !== "ACEPTAR";
-  });
-  $("pilotResetConfirmBtn")?.addEventListener("click", async (event) => {
-    event.preventDefault();
-    if (state.profile?.role !== "admin" || $("pilotResetConfirmation").value !== "ACEPTAR") return;
+    if (
+      !window.confirm(
+        "Se guardará una copia restaurable y los registros se retirarán de los módulos activos " +
+        "de todas las tiendas. Se conservarán usuarios, tiendas, regiones, permisos y horarios. ¿Continuar?"
+      )
+    ) {
+      return;
+    }
+
+    const confirmation = window.prompt('Escribe "BORRAR REGISTROS" para confirmar:');
+    if (confirmation?.trim() !== "BORRAR REGISTROS") {
+      return showToast("Limpieza cancelada; no se borró ningún registro.");
+    }
+
     const button = $("clearOperationalDataBtn");
     if (button) button.disabled = true;
     try {
-      const { data, error } = await sb.rpc("reset_pilot_data", { p_confirmation: "ACEPTAR" });
-      if (error) throw error;
-      const deletedCount = Number(data?.deleted_count || 0);
-      $("pilotResetDialog").close();
+      const result = await callManageUsers({ action: "clear_operational_data" });
+      const deleted = result.deleted || {};
+      const deletedCount = [
+        "form_submissions",
+        "fuel_reports",
+        "alert_triggers",
+        "cash_arqueos",
+        "cash_valijas",
+        "perimeter_rounds",
+        "store_operation_events",
+      ].reduce(
+        (total, key) => total + Number(deleted[key] || 0),
+        0
+      );
+
       state.historyRows = [];
       renderHistoryRows([]);
       if ($("historyResultMeta")) $("historyResultMeta").textContent = "Limpieza completada";
       if ($("historyStatus")) {
         $("historyStatus").textContent =
-          `Reinicio completado. Se eliminaron ${deletedCount.toLocaleString("es-VE")} registros de prueba.`;
+          `Limpieza completada. Se archivaron y retiraron ${deletedCount.toLocaleString("es-VE")} registros.`;
       }
       $("historyExportBtn").disabled = true;
       $("historyDownloadFallbackWrap").hidden = true;
@@ -5634,21 +4783,17 @@ function bindEvents() {
         loadControlFinalModule(),
         window.refreshDashboardIndicators(),
         window.refreshAfluencia(),
-        window.refreshArqueosModule?.(),
-        window.refreshValijasModule?.(),
-        loadReceptionModule(),
         loadRondasModule(),
         loadStoreOperationEvents(),
         loadStoreOperationNotifications(),
-        loadNotificationCenter(),
       ]);
       if (typeof window.initDynamicFormatsModule === "function") {
         await window.initDynamicFormatsModule();
       }
       await Promise.all([loadOperationalArchives(), loadHistoryModule()]);
-      showToast(`Reinicio completado: ${deletedCount.toLocaleString("es-VE")} registros eliminados.`);
+      showToast(`Se archivaron y retiraron ${deletedCount.toLocaleString("es-VE")} registros.`);
     } catch (error) {
-      showToast("Error reiniciando los datos: " + error.message);
+      showToast("Error al limpiar registros: " + error.message);
     } finally {
       if (button) button.disabled = false;
     }
@@ -5931,10 +5076,7 @@ function bindEvents() {
 
     applyFormatMeta(tpl);
 
-    const schemaFields = parseSchema(tpl.schema_json);
-    const fields = tpl.code === "CLI-CNT"
-      ? schemaFields.filter((field, index) => !isMidnightOptionalField(tpl.code, field, index, schemaFields.length)).slice(0, 4)
-      : schemaFields;
+    const fields = parseSchema(tpl.schema_json);
     if (!fields.length) {
       container.innerHTML = '<p style="font-size:13px;color:#556b72;">Este formato no tiene campos configurados.</p>';
       return;
@@ -5942,64 +5084,39 @@ function bindEvents() {
 
     container.innerHTML = fields
       .map((f, idx) => {
-        const fieldText = `${f.key || ""} ${f.label || ""}`.toLowerCase();
-        if (tpl.code === "HUR-REG" && /estatus|status/.test(fieldText)) return "";
-        const isCountBlock = tpl.code === "CLI-CNT";
-        const selectedCountBlock = Number($("countBlockSelect")?.value || 0);
-        const req = !isCountBlock || idx === selectedCountBlock ? "required" : "";
+        const isMidnightOpt = isMidnightOptionalField(tpl.code, f, idx, fields.length);
+        const req = isMidnightOpt ? "" : "required";
         const wideField = /observ|coment|detalle|descrip/i.test(`${f.key} ${f.label || ""}`);
         const fieldClass = `field-label${wideField ? " dynamic-field-wide" : ""}`;
         const defVal =
           f.default !== undefined && f.default !== null
             ? `value="${f.default}"`
+            : isMidnightOpt && f.type === "number"
+            ? 'value="0"'
             : "";
         const step = f.type === "number" ? 'step="any"' : "";
         const inputType = f.type === "time" ? "time" : f.type === "number" ? "number" : "text";
         const labelText = getMilitaryLabel(tpl.code, f, idx, fields.length);
-        const countAttr = isCountBlock ? ` data-count-block-field="${idx}"` : "";
-        const countStyle = isCountBlock && idx !== selectedCountBlock ? " hidden" : "";
-        const isInvolvementField = tpl.code === "HUR-REG" && /involucrad|perfil.*vincul|clasificaci.*implicad/.test(fieldText);
 
-        if (f.type === "select" || isInvolvementField) {
-          const opts = isInvolvementField ? ["Colaborador", "Externo"] : Array.isArray(f.options) && f.options.length
+        if (f.type === "select") {
+          const opts = Array.isArray(f.options) && f.options.length
             ? f.options
             : ["Retiro Parcial", "Cierre Valija"];
           return `
-            <label class="${fieldClass}"${countAttr}${countStyle}>
-              <span>${isInvolvementField ? "PERFIL DE VINCULACIÓN" : (f.label || f.key).toUpperCase()}</span>
+            <label class="${fieldClass}">
+              <span>${(f.label || f.key).toUpperCase()}</span>
               <select name="${f.key}" required>
                 ${opts.map((o) => `<option value="${o}">${o}</option>`).join("")}
               </select>
             </label>`;
         }
         return `
-          <label class="${fieldClass}"${countAttr}${countStyle}>
+          <label class="${fieldClass}">
             <span>${labelText}</span>
             <input type="${inputType}" name="${f.key}" ${req} ${defVal} ${step} />
           </label>`;
       })
       .join("");
-    const countControls = $("countBlockControls");
-    if (countControls) countControls.hidden = tpl.code !== "CLI-CNT";
-    if (tpl.code === "CLI-CNT") {
-      const selectedBlock = Number($("countBlockSelect")?.value || 0);
-      container.querySelectorAll("[data-count-block-field]").forEach((field) => {
-        const inactive = Number(field.dataset.countBlockField) !== selectedBlock;
-        field.hidden = inactive;
-        field.querySelector("input,select,textarea")?.toggleAttribute("disabled", inactive);
-      });
-      if ($("countBlockHint")) $("countBlockHint").textContent = `Registra únicamente el tramo ${selectedBlock + 1}; puedes volver luego para completar los demás.`;
-    }
-    if (tpl.code === "HUR-REG" && !fields.some((field) => /involucrad|perfil.*vincul|clasificaci.*implicad/i.test(`${field.key || ""} ${field.label || ""}`))) {
-      container.insertAdjacentHTML("afterbegin", `
-        <label class="field-label">
-          <span>PERFIL DE VINCULACIÓN</span>
-          <select name="hur_perfil_vinculacion" required>
-            <option value="Colaborador">Colaborador</option>
-            <option value="Externo">Externo</option>
-          </select>
-        </label>`);
-    }
     const extraHtml = EXTRA_FIELDS_HTML[tpl.code];
     if (extraHtml) {
       container.insertAdjacentHTML(
@@ -6104,13 +5221,13 @@ function bindEvents() {
       return;
     }
     if (tpl.code === "CLI-CNT") {
-      setSummaryColumns(["Tienda", "Tramo 1", "Tramo 2", "Tramo 3", "Tramo 4", "Total"]);
+      setSummaryColumns(["Tienda", "12:00", "15:00", "18:00", "22:00", "00:00", "Total"]);
       if (meta) meta.textContent = "Último conteo registrado por tienda.";
     } else if (tpl.code === "HUR-REG") {
-      setSummaryColumns(["Tienda", "Casos reportados", "Último caso", "Evidencia"]);
+      setSummaryColumns(["Tienda", "Casos reportados", "Último caso"]);
       if (meta) meta.textContent = "Casos de hurto registrados por tienda.";
     } else {
-      setSummaryColumns(["Tienda", "Consumos registrados", "Último consumo", "Evidencia"]);
+      setSummaryColumns(["Tienda", "Consumos registrados", "Último consumo"]);
       if (meta) meta.textContent = "Reportes de consumo registrados por tienda.";
     }
     if (!storesCache.length) {
@@ -6156,7 +5273,23 @@ function bindEvents() {
 
     const storeMap = new Map((storesCache || []).map((s) => [Number(s.id), s.name]));
     const getCortes = (a) => {
-      return getClientCountCuts(a);
+      const vals = Object.entries(a || {})
+        .filter(([k, v]) => {
+          const kl = k.toLowerCase();
+          return (
+            typeof v === "number" ||
+            (!Number.isNaN(Number(v)) && v !== "" && !kl.includes("obs") && !kl.includes("operador"))
+          );
+        })
+        .map(([, v]) => Number(v || 0));
+
+      const c12 = vals[0] ?? 0;
+      const c15 = vals[1] ?? 0;
+      const c18 = vals[2] ?? 0;
+      const c22 = vals[3] ?? 0;
+      const c00 = vals[4] ?? 0;
+      const total = c12 + c15 + c18 + c22 + c00;
+      return { c12, c15, c18, c22, c00, total };
     };
 
     const submissions = data || [];
@@ -6171,44 +5304,6 @@ function bindEvents() {
       current.count++;
       reportsByStore.set(storeId, current);
     });
-    if (["HUR-REG", "CON-REG"].includes(tpl.code)) {
-      const photoKey = tpl.code === "HUR-REG" ? "hur_fotos" : "con_fotos";
-      const latestRows = [...reportsByStore.values()];
-      const buckets = new Map();
-      latestRows.forEach((storeData) => {
-        const refs = storeData.latestAnswers?.[photoKey];
-        if (!Array.isArray(refs)) return;
-        refs.forEach((ref) => {
-          if (!ref?.bucket || !ref?.path) return;
-          if (!buckets.has(ref.bucket)) buckets.set(ref.bucket, new Set());
-          buckets.get(ref.bucket).add(ref.path);
-        });
-      });
-      const signedByRef = new Map();
-      await Promise.all([...buckets.entries()].map(async ([bucket, pathSet]) => {
-        const paths = [...pathSet];
-        const { data: signed, error: signedError } = await sb.storage.from(bucket).createSignedUrls(paths, 3600);
-        if (signedError) {
-          console.error(`No se pudieron firmar evidencias de ${tpl.code}:`, signedError);
-          return;
-        }
-        (signed || []).forEach((item) => {
-          if (item.path && item.signedUrl) signedByRef.set(`${bucket}:${item.path}`, item.signedUrl);
-        });
-      }));
-      latestRows.forEach((storeData) => {
-        const refs = storeData.latestAnswers?.[photoKey] || [];
-        storeData.galleryButton = registerPhotoGallery(refs.map((ref, index) => ({
-          url: signedByRef.get(`${ref.bucket}:${ref.path}`),
-          filename: `evidencia_${safeFilename(storeData.latestAnswers?.folio || tpl.code)}_${safeFilename(storeData.latest.submitted_at)}_${index + 1}.jpg`,
-          alt: `${tpl.name || tpl.code} · foto ${index + 1}`,
-        })), {
-          store: storeMap.get(Number(storeData.latest.store_id)) || `Tienda ${storeData.latest.store_id}`,
-          date: formatCashDate(storeData.latest.submitted_at),
-          reference: storeData.latestAnswers?.folio || tpl.code,
-        });
-      });
-    }
     const reportCount = submissions.length;
     const affectedStoreCount = reportsByStore.size;
     const lastDate = submissions[0]?.submitted_at
@@ -6249,11 +5344,12 @@ function bindEvents() {
           formatNum(record.c15),
           formatNum(record.c18),
           formatNum(record.c22),
+          formatNum(record.c00),
           formatNum(record.total),
         ].forEach((value, index) => {
           const cell = document.createElement("td");
           cell.textContent = value;
-          if (index === 0 || index === 5) {
+          if (index === 0 || index === 6) {
             const strong = document.createElement("strong");
             strong.textContent = value;
             cell.replaceChildren(strong);
@@ -6288,9 +5384,6 @@ function bindEvents() {
           cell.textContent = value;
           row.append(cell);
         });
-        const evidenceCell = document.createElement("td");
-        evidenceCell.innerHTML = storeData.galleryButton || "—";
-        row.append(evidenceCell);
         tbody.append(row);
       });
       return;
@@ -6318,9 +5411,6 @@ function bindEvents() {
         cell.textContent = value;
         row.append(cell);
       });
-      const evidenceCell = document.createElement("td");
-      evidenceCell.innerHTML = storeData.galleryButton || "—";
-      row.append(evidenceCell);
       tbody.append(row);
     });
   }
@@ -6361,10 +5451,6 @@ function bindEvents() {
     });
 
     const form = document.getElementById("dynamicFormSubmission");
-    $("countBlockSelect")?.addEventListener("change", () => {
-      const tpl = templatesCache.find((item) => item.code === activeCode);
-      if (tpl) renderFields(tpl);
-    });
     if (form && !form.dataset.bound) {
       form.dataset.bound = "1";
       form.addEventListener("submit", async (e) => {
@@ -6384,7 +5470,6 @@ function bindEvents() {
         const answers = {};
         for (const [k, v] of fd.entries()) {
           if (v instanceof File) continue; // los archivos no se serializan en answers_json
-          if (k === "countBlockSelect") continue;
           const num = Number(v);
           answers[k] = v !== "" && !Number.isNaN(num) && String(num) === String(v).trim() ? num : v;
         }
@@ -6393,19 +5478,6 @@ function bindEvents() {
         Object.keys(answers).forEach((key) => {
           if (actorFieldPattern.test(key)) answers[key] = getActorName();
         });
-        if (tpl.code === "CLI-CNT") {
-          const blockIndex = Number($("countBlockSelect")?.value || 0);
-          const field = document.querySelector(`[data-count-block-field="${blockIndex}"] input`);
-          const value = Number(field?.value);
-          if (!Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex > 3 ||
-              !Number.isFinite(value) || value < 0) {
-            setStatusNotice("Ingresa un valor válido para el tramo seleccionado.", true);
-            return;
-          }
-          answers.count_block_index = blockIndex;
-          answers.count_block_value = value;
-          answers.count_block_field_key = field.name;
-        }
 
         // Fotos ya subidas a Storage (rutas en buckets privados).
         if (tpl.code === "HUR-REG") answers.hur_fotos = window._uploadedFotoUrls?.hurFotoInvolucrado || [];
@@ -6433,17 +5505,7 @@ function bindEvents() {
           answers_json: answers,
         };
         if (folioData) payload.folio = folioData;
-        let error;
-        if (tpl.code === "CLI-CNT") {
-          ({ error } = await sb.rpc("save_client_count_block", {
-            p_store_id: storeId,
-            p_block_index: answers.count_block_index,
-            p_value: answers.count_block_value,
-            p_field_key: answers.count_block_field_key,
-          }));
-        } else {
-          ({ error } = await sb.from("form_submissions").insert(payload));
-        }
+        let { error } = await sb.from("form_submissions").insert(payload);
         // Si aún no se ejecutó add_folio_column.sql, reintenta sin la columna folio.
         if (error && folioData && /folio/i.test(error.message || "")) {
           console.warn("Columna folio no disponible, se guarda solo en answers_json:", error.message);
@@ -6526,9 +5588,17 @@ sb.auth.onAuthStateChange((_event, session) => {
   });
 })();
 
-/* Compatibilidad con el formulario de visitas anterior; el flujo activo está debajo. */
+/* ═══════════════════════════════════════════════════════════════════════════
+   MÓDULO: PLANIFICACIÓN DE VISITAS (requiere supabase/migrations/new_modules.sql)
+   Cambios respecto al borrador original:
+   - Los eventos se enlazan una sola vez (dataset.bound); antes se duplicaban en
+     cada visita a la página y provocaban inserts repetidos.
+   - Valores interpolados en innerHTML escapados con escapeReceptionHtml.
+   - Semana por defecto calculada en hora local (no UTC).
+   - "+ Nueva visita" solo visible para admin / coordinator / supervisor
+     (los roles con permiso de escritura según la política visit_plans_write).
+   ═══════════════════════════════════════════════════════════════════════════ */
 (function initPlanificacion() {
-  if ($("planVisitRows")) return;
   const SHIFTS = { morning: "Mañana", afternoon: "Tarde", night: "Noche" };
   const STATUS_LABELS = { pendiente: "Pendiente", seguimiento: "En seguimiento", finalizado: "Finalizado" };
   const STATUS_NEXT = { pendiente: "seguimiento", seguimiento: "finalizado", finalizado: "pendiente" };
@@ -6685,7 +5755,7 @@ sb.auth.onAuthStateChange((_event, session) => {
 
     const { data, error } = await query;
     if (error) {
-      tbody.innerHTML = `<tr><td colspan="8">Error: ${esc(error.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7">Error: ${esc(error.message)}</td></tr>`;
       if (meta) meta.textContent = "No se pudo consultar (¿migración new_modules.sql ejecutada?).";
       return;
     }
@@ -6777,495 +5847,6 @@ sb.auth.onAuthStateChange((_event, session) => {
   document.querySelectorAll('[data-page="planificacion"]').forEach((link) => {
     link.addEventListener("click", () => setTimeout(initPlanPage, 50));
   });
-})();
-
-/* MÓDULO: AGENDA DE VISITAS, CONFIRMACIÓN DE TIENDA Y VALIDACIÓN CECOM */
-(function initVisitWorkflow() {
-  const DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
-  const TASK_STATES = ["En proceso", "Seguimiento", "Consolidado"];
-  let visitRows = [];
-  let selectedPlanId = null;
-  const esc = (value) => escapeReceptionHtml(value);
-
-  function todayISO() {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/Caracas",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).formatToParts(new Date()).map((part) => [part.type, part.value]));
-    return `${parts.year}-${parts.month}-${parts.day}`;
-  }
-  function dateOffsetISO(isoDate, days) {
-    const date = new Date(`${isoDate}T12:00:00Z`);
-    date.setUTCDate(date.getUTCDate() + days);
-    return date.toISOString().slice(0, 10);
-  }
-  function mondayOf() {
-    const date = new Date(`${todayISO()}T12:00:00Z`);
-    return dateOffsetISO(todayISO(), -((date.getUTCDay() + 6) % 7));
-  }
-  function dateFromWeek(offset) {
-    const input = $("planWeekStart")?.value;
-    if (!input) return "";
-    return dateOffsetISO(input, Number(offset));
-  }
-  function storesForVisits() {
-    return state.visibleStores || [];
-  }
-  function storeLabel(storeId) {
-    return storesForVisits().find((store) => String(store.id) === String(storeId))?.name || `Tienda ${storeId}`;
-  }
-  function storesOptions(selected = "") {
-    return storesForVisits().map((store) =>
-      `<option value="${esc(store.id)}" ${String(store.id) === String(selected) ? "selected" : ""}>${esc(store.name)}</option>`
-    ).join("");
-  }
-  function renderPlanRows() {
-    const container = $("planVisitRows");
-    if (!container) return;
-    container.innerHTML = visitRows.map((row, index) => `
-      <article class="visit-plan-entry">
-        <label class="field-label">DÍA DE VISITA
-          <select class="visit-row-input" data-index="${index}" data-field="day" aria-label="Día de visita">${DAYS.map((day, dayIndex) =>
-            `<option value="${dayIndex}" ${Number(row.day) === dayIndex ? "selected" : ""}>${day}</option>`
-          ).join("")}</select>
-          <small>${esc(dateFromWeek(row.day))}</small>
-        </label>
-        <label class="field-label">TIENDA
-          <select class="visit-row-input" data-index="${index}" data-field="storeId" required aria-label="Tienda">${storesOptions(row.storeId)}</select>
-        </label>
-        <label class="field-label visit-plan-tasks-field">TAREAS / OBJETIVOS
-          <textarea class="visit-row-input" data-index="${index}" data-field="tasksText" maxlength="4000" placeholder="Describe las tareas u objetivos de esta visita" required>${esc(row.tasksText)}</textarea>
-        </label>
-        <button class="button button-soft" type="button" data-remove-visit="${index}" aria-label="Quitar visita">Quitar visita</button>
-      </article>
-    `).join("");
-  }
-  function addPlanningRow(day = visitRows.length % 7) {
-    visitRows.push({ day, storeId: storesForVisits()[0]?.id || "", tasksText: "" });
-    renderPlanRows();
-  }
-  function openPlanningForm() {
-    const weekStart = $("planWeekStart");
-    if (weekStart && !weekStart.value) weekStart.value = mondayOf();
-    visitRows = [];
-    addPlanningRow(0);
-    $("planFormCard").style.display = "";
-  }
-  function closePlanningForm() {
-    $("planFormCard").style.display = "none";
-    $("planForm")?.reset();
-    visitRows = [];
-    renderPlanRows();
-  }
-  function renderTaskList(tasks) {
-    return (tasks || []).length
-      ? tasks.map((task) => `• ${esc(task.description)}`).join("<br>")
-      : "Sin tareas previstas";
-  }
-  function taskByPlan(rows) {
-    return rows.map((row) => {
-      const tasks = renderTaskList(row.visit_plan_tasks);
-      const supervisor = row.supervisor_confirmed_at
-        ? `Confirmado · ${new Date(row.supervisor_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
-        : "Pendiente";
-      const cecomState = row.cecom_checkin_at
-        ? `Llegada ${new Date(row.cecom_checkin_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}${row.cecom_checkout_at ? `<br>Salida ${new Date(row.cecom_checkout_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}` : ""}`
-        : "Pendiente";
-      const supervisorCheckout = row.supervisor_checkout_confirmed_at
-        ? new Date(row.supervisor_checkout_confirmed_at).toLocaleString("es-VE")
-        : "Pendiente";
-      const coordinatorTime = row.coordinator_arrived_at
-        ? `Llegada ${new Date(row.coordinator_arrived_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })} · salida ${row.coordinator_departed_at ? new Date(row.coordinator_departed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" }) : "Pendiente"} · ${formatVisitDuration(row.coordinator_arrived_at, row.coordinator_departed_at)}`
-        : "Sin marca";
-      return `<tr>
-        <td>${esc(row.visit_date)}</td><td>${esc(row.store?.name || storeLabel(row.store_id))}</td>
-        <td>${esc(row.coordinator_name || row.operator?.full_name || row.operator?.username || "—")}</td>
-        <td>${tasks}</td><td>${supervisor}</td><td>${cecomState}</td><td>${coordinatorTime}</td><td>${supervisorCheckout}</td>
-      </tr>`;
-    }).join("");
-  }
-  async function saveWeeklyPlan(event) {
-    event.preventDefault();
-    const monday = $("planWeekStart")?.value;
-    if (!monday || new Date(`${monday}T12:00:00Z`).getUTCDay() !== 1) {
-      return showToast("Selecciona un lunes como inicio de la semana.");
-    }
-    if (!visitRows.length) return showToast("Agrega al menos una visita.");
-    const visits = visitRows.map((row) => ({
-      visit_date: dateFromWeek(row.day),
-      store_id: Number(row.storeId),
-      tasks: row.tasksText.split("\n").map((task) => task.trim()).filter(Boolean),
-    }));
-    if (visits.some((visit) => !visit.store_id || !visit.tasks.length)) {
-      return showToast("Cada visita debe tener una tienda y al menos una tarea prevista.");
-    }
-    const form = event.currentTarget;
-    if (form.dataset.saving) return;
-    form.dataset.saving = "1";
-    try {
-      const { data, error } = await sb.rpc("save_visit_week", {
-        p_week_start: monday,
-        p_visits: visits,
-      });
-      if (error) return showToast(`No se pudo publicar la semana: ${error.message}`);
-      closePlanningForm();
-      showToast(`${data} visita(s) publicadas para supervisores y CECOM.`);
-      await window.loadVisitPlanning?.();
-    } finally {
-      delete form.dataset.saving;
-    }
-  }
-  async function loadVisitPlanning() {
-    const tbody = $("planTable");
-    if (!tbody || !state.profile || !["admin", "coordinator"].includes(state.profile.role)) return;
-    tbody.innerHTML = '<tr><td colspan="8">Cargando agenda…</td></tr>';
-    const { data, error } = await sb
-      .from("visit_plans")
-      .select("id,visit_date,store_id,operator_id,coordinator_name,coordinator_arrived_at,coordinator_departed_at,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,store:stores(name),operator:profiles!visit_plans_operator_id_fkey(full_name,username),visit_plan_tasks(description)")
-      .gte("visit_date", dateOffsetISO(todayISO(), -14))
-      .order("visit_date", { ascending: true })
-      .limit(250);
-    if (error) {
-      tbody.innerHTML = `<tr><td colspan="8">Error: ${esc(error.message)}</td></tr>`;
-      $("planMeta").textContent = "Aplica la migración coordinator-visit-workflow.sql en Supabase.";
-      return;
-    }
-    $("planMeta").textContent = `${data.length} visita(s) en agenda.`;
-    tbody.innerHTML = data.length ? taskByPlan(data) : '<tr><td colspan="8">No hay visitas publicadas en este período.</td></tr>';
-  }
-  async function loadSupervisorVisitAlert() {
-    const card = $("visitSupervisorAlert");
-    if (!card || state.profile?.role !== "supervisor" || !state.profile.store_id) return;
-    const { data, error } = await sb
-      .from("visit_plans")
-      .select("id,visit_date,coordinator_name,coordinator_departed_at,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,visit_plan_tasks(description)")
-      .eq("store_id", state.profile.store_id)
-      .eq("visit_date", todayISO())
-      .order("created_at", { ascending: true });
-    if (error) {
-      console.error("No se pudo consultar la visita coordinada de hoy:", error);
-      return;
-    }
-    const visit = data?.[0];
-    if (!visit) {
-      card.hidden = true;
-      return;
-    }
-    card.hidden = false;
-    card.dataset.planId = visit.id;
-    $("visitSupervisorTitle").textContent = visit.coordinator_name || "Coordinador asignado";
-    $("visitSupervisorTasks").innerHTML = renderTaskList(visit.visit_plan_tasks);
-    $("visitSupervisorStatus").textContent = visit.supervisor_confirmed_at
-      ? `Llegada confirmada a las ${new Date(visit.supervisor_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}. CECOM puede validar el ingreso.`
-      : "Confirma cuando el coordinador se presente en la tienda.";
-    $("visitSupervisorConfirm").disabled = Boolean(visit.supervisor_confirmed_at);
-    $("visitSupervisorConfirm").textContent = visit.supervisor_confirmed_at ? "Llegada confirmada" : "Aceptar ingreso / Confirmar llegada";
-    const exitButton = $("visitSupervisorCheckoutConfirm");
-    if (exitButton) {
-      exitButton.hidden = !visit.coordinator_departed_at || Boolean(visit.supervisor_checkout_confirmed_at);
-      exitButton.disabled = !visit.coordinator_departed_at || Boolean(visit.supervisor_checkout_confirmed_at);
-      exitButton.textContent = visit.supervisor_checkout_confirmed_at ? "Salida confirmada" : "Confirmar salida";
-    }
-    if (visit.supervisor_checkout_confirmed_at) {
-      $("visitSupervisorStatus").textContent += ` Salida confirmada a las ${new Date(visit.supervisor_checkout_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}.`;
-    } else if (visit.coordinator_departed_at) {
-      $("visitSupervisorStatus").textContent += " El coordinador registró su salida; confirma el retiro para que CECOM valide el cierre.";
-    }
-  }
-  async function confirmSupervisorVisit() {
-    const button = $("visitSupervisorConfirm");
-    const planId = $("visitSupervisorAlert")?.dataset.planId;
-    if (!planId || !button || button.disabled) return;
-    button.disabled = true;
-    const { error } = await sb.rpc("confirm_supervisor_visit", { p_plan_id: planId });
-    if (error) {
-      button.disabled = false;
-      return showToast(`No se pudo confirmar la llegada: ${error.message}`);
-    }
-    showToast("Llegada del coordinador confirmada.");
-    await loadSupervisorVisitAlert();
-  }
-  async function confirmSupervisorCheckout() {
-    const button = $("visitSupervisorCheckoutConfirm");
-    const planId = $("visitSupervisorAlert")?.dataset.planId;
-    if (!planId || !button || button.disabled) return;
-    button.disabled = true;
-    const { error } = await sb.rpc("confirm_supervisor_checkout", { p_plan_id: planId });
-    if (error) {
-      button.disabled = false;
-      return showToast(`No se pudo confirmar la salida: ${error.message}`);
-    }
-    showToast("Salida del coordinador confirmada por el supervisor.");
-    await loadSupervisorVisitAlert();
-  }
-  async function loadCecomVisitValidation() {
-    const tbody = $("cecomVisitsTable");
-    const viewerRole = state.profile?.role;
-    const allowedViewerRoles = ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"];
-    if (!tbody || !allowedViewerRoles.includes(viewerRole)) return;
-    tbody.innerHTML = '<tr><td colspan="9">Cargando visitas…</td></tr>';
-    const today = todayISO();
-    const until = dateOffsetISO(today, 7);
-    const { data, error } = await sb
-      .from("visit_plans")
-      .select("id,visit_date,store_id,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,store:stores(name),visit_plan_tasks(description)")
-      .gte("visit_date", today)
-      .lte("visit_date", until)
-      .order("visit_date", { ascending: true })
-      .limit(250);
-    if (error) {
-      tbody.innerHTML = `<tr><td colspan="9">Error: ${esc(error.message)}</td></tr>`;
-      $("cecomVisitsMeta").textContent = "Aplica las migraciones de flujo de visitas en Supabase.";
-      return;
-    }
-    $("cecomVisitsMeta").textContent = `${data.length} visita(s) de hoy y los próximos siete días.`;
-    tbody.innerHTML = data.length ? data.map((visit) => {
-      const todayVisit = visit.visit_date === today;
-      const supervisor = visit.supervisor_confirmed_at
-        ? `Confirmado · ${new Date(visit.supervisor_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
-        : "Pendiente";
-      const checkin = visit.cecom_checkin_at
-        ? new Date(visit.cecom_checkin_at).toLocaleString("es-VE")
-        : "Pendiente";
-      const checkout = visit.cecom_checkout_at
-        ? new Date(visit.cecom_checkout_at).toLocaleString("es-VE")
-        : "Pendiente";
-      const supervisorCheckout = visit.supervisor_checkout_confirmed_at
-        ? new Date(visit.supervisor_checkout_confirmed_at).toLocaleString("es-VE")
-        : "Pendiente";
-      const canValidate = viewerRole === "cecom";
-      const canCheckin = canValidate && todayVisit && visit.supervisor_confirmed_at && !visit.cecom_checkin_at;
-      const canCheckout = canValidate && todayVisit && visit.cecom_checkin_at &&
-        visit.supervisor_checkout_confirmed_at && !visit.cecom_checkout_at;
-      const actions = [
-        canCheckin ? `<button class="button button-primary" data-visit-checkin="${esc(visit.id)}">Validar llegada</button>` : "",
-        canCheckout ? `<button class="button button-soft" data-visit-checkout="${esc(visit.id)}">Registrar salida</button>` : "",
-      ].filter(Boolean).join(" ") || "—";
-      return `<tr><td>${esc(visit.visit_date)}</td><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td>
-        <td>${esc(visit.coordinator_name || "—")}</td>
-        <td>${renderTaskList(visit.visit_plan_tasks)}</td><td>${supervisor}</td><td>${checkin}</td><td>${checkout}</td><td>${supervisorCheckout}</td><td>${actions}</td></tr>`;
-    }).join("") : '<tr><td colspan="9">No hay visitas en este período.</td></tr>';
-  }
-  async function validateCecomVisit(button, rpcName) {
-    const id = button.dataset.visitCheckin || button.dataset.visitCheckout;
-    button.disabled = true;
-    const { error } = await sb.rpc(rpcName, { p_plan_id: id });
-    if (error) {
-      button.disabled = false;
-      return showToast(`No se pudo registrar la validación: ${error.message}`);
-    }
-    showToast(rpcName === "validate_visit_checkin" ? "Llegada validada con la confirmación del supervisor." : "Salida del coordinador registrada.");
-    await loadCecomVisitValidation();
-    if (rpcName === "validate_visit_checkin") await window.loadCoordinatorVisitPanel?.();
-  }
-  async function loadCoordinatorVisitPanel() {
-    const tbody = $("coordTodayVisits");
-    if (!tbody || !["admin", "coordinator"].includes(state.profile?.role)) return;
-    tbody.innerHTML = '<tr><td colspan="5">Cargando agenda de hoy…</td></tr>';
-    const { data, error } = await sb
-      .from("visit_plans")
-      .select("id,visit_date,store_id,operator_id,coordinator_name,coordinator_arrived_at,coordinator_departed_at,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,store:stores(name),visit_plan_tasks(description),visit_daily_tasks(description,status)")
-      .eq("visit_date", todayISO())
-      .order("created_at", { ascending: true });
-    if (error) {
-      tbody.innerHTML = `<tr><td colspan="8">Error: ${esc(error.message)}</td></tr>`;
-      $("coordTodayMeta").textContent = "No se pudo consultar el flujo de visitas.";
-      return;
-    }
-    if (!state.visitDurationTimer) {
-      state.visitDurationTimer = setInterval(() => {
-        document.querySelectorAll("[data-coordinator-duration]").forEach((duration) => {
-          duration.textContent = formatVisitDuration(
-            duration.dataset.coordinatorDuration,
-            duration.dataset.coordinatorEnd || null
-          );
-        });
-      }, 60_000);
-    }
-    const ownVisits = state.profile.role === "coordinator"
-      ? data.filter((visit) => String(visit.operator_id) === String(state.profile.id))
-      : data;
-    $("coordTodayMeta").textContent = `${ownVisits.length} visita(s) para hoy.`;
-    tbody.innerHTML = ownVisits.length ? ownVisits.map((visit) => {
-      const checkin = visit.cecom_checkin_at
-        ? `Validado ${new Date(visit.cecom_checkin_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
-        : "Pendiente CECOM";
-      const arrived = visit.coordinator_arrived_at
-        ? new Date(visit.coordinator_arrived_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })
-        : "Pendiente";
-      const departed = visit.coordinator_departed_at
-        ? new Date(visit.coordinator_departed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })
-        : "Pendiente";
-      const duration = visit.coordinator_arrived_at
-        ? `<span data-coordinator-duration="${esc(visit.coordinator_arrived_at)}" data-coordinator-end="${esc(visit.coordinator_departed_at || "")}">${formatVisitDuration(visit.coordinator_arrived_at, visit.coordinator_departed_at)}</span>`
-        : "—";
-      const canMark = state.profile.role === "coordinator" &&
-        String(visit.operator_id) === String(state.profile.id);
-      const arrivalAction = canMark && visit.cecom_checkin_at && !visit.coordinator_arrived_at
-        ? `<button class="button button-soft" data-coordinator-arrival="${esc(visit.id)}">Registrar llegada</button>` : "";
-      const departureAction = canMark && visit.coordinator_arrived_at && !visit.coordinator_departed_at
-        ? `<button class="button button-soft" data-coordinator-departure="${esc(visit.id)}">Registrar salida</button>` : "";
-      const manage = state.profile.role === "coordinator"
-        && String(visit.operator_id) === String(state.profile.id)
-        && visit.cecom_checkin_at && !visit.cecom_checkout_at
-        ? `<button class="button button-soft" data-manage-visit="${esc(visit.id)}">Gestionar día</button>`
-        : "Disponible después del check-in CECOM";
-      const actions = [arrivalAction, departureAction, manage].filter(Boolean).join(" ") || "—";
-      const managedTasks = visit.visit_daily_tasks || [];
-      const taskSummary = `${renderTaskList(visit.visit_plan_tasks)}${managedTasks.length
-        ? `<br><small>Gestionadas (${managedTasks.filter((task) => task.status === "Completada").length}/${managedTasks.length}): ${managedTasks.map((task) => `${esc(task.description)} · ${esc(task.status)}`).join("; ")}</small>`
-        : ""}`;
-      return `<tr><td>${esc(visit.store?.name || storeLabel(visit.store_id))}<br><small>${esc(visit.coordinator_name || "Coordinador")}</small></td>
-        <td>${taskSummary}</td><td>${visit.supervisor_confirmed_at ? "Confirmada" : "Pendiente"}</td>
-        <td>${checkin}</td><td>${arrived}</td><td>${departed}</td><td>${duration}</td><td>${actions}</td></tr>`;
-    }).join("") : '<tr><td colspan="8">No hay visitas programadas para hoy.</td></tr>';
-  }
-  async function markCoordinatorVisitTime(button, action) {
-    const planId = button.dataset[action === "arrival" ? "coordinatorArrival" : "coordinatorDeparture"];
-    if (!planId) return;
-    button.disabled = true;
-    const { error } = await sb.rpc("record_coordinator_visit_time", {
-      p_plan_id: planId,
-      p_action: action,
-    });
-    if (error) {
-      button.disabled = false;
-      return showToast(`No se pudo registrar la ${action === "arrival" ? "llegada" : "salida"}: ${error.message}`);
-    }
-    showToast(action === "arrival" ? "Llegada registrada." : "Salida registrada.");
-    await loadCoordinatorVisitPanel();
-  }
-  async function loadDailyTasks(planId) {
-    const panel = $("coordTaskPanel");
-    const tbody = $("coordDailyTasks");
-    if (!panel || !tbody) return;
-    selectedPlanId = planId;
-    panel.hidden = false;
-    const plan = await sb.from("visit_plans")
-      .select("id,store:stores(name),visit_date")
-      .eq("id", planId)
-      .maybeSingle();
-    if (plan.error || !plan.data) {
-      return showToast(`No se pudo abrir la gestión: ${plan.error?.message || "visita no disponible"}`);
-    }
-    $("coordTaskTitle").textContent = `Gestión del día · ${plan.data.store?.name || "Tienda"} · ${plan.data.visit_date}`;
-    const { data, error } = await sb.from("visit_daily_tasks")
-      .select("id,description,observations,status")
-      .eq("plan_id", planId)
-      .order("created_at", { ascending: true });
-    if (error) {
-      tbody.innerHTML = `<tr><td colspan="4">Error: ${esc(error.message)}</td></tr>`;
-      return;
-    }
-    tbody.innerHTML = data.length ? data.map((task) => `
-      <tr data-daily-task="${esc(task.id)}">
-        <td><input data-task-field="description" maxlength="500" value="${esc(task.description)}" aria-label="Descripción de gestión" /></td>
-        <td><textarea data-task-field="observations" maxlength="2000" aria-label="Observaciones">${esc(task.observations)}</textarea></td>
-        <td><select data-task-field="status" aria-label="Estado obligatorio">${TASK_STATES.map((status) =>
-          `<option ${task.status === status ? "selected" : ""}>${status}</option>`
-        ).join("")}</select></td>
-        <td><button class="button button-soft" type="button" data-save-daily-task="${esc(task.id)}">Guardar</button></td>
-      </tr>
-    `).join("") : '<tr><td colspan="4">Aún no hay tareas cargadas. Agrega la gestión realizada.</td></tr>';
-  }
-  async function saveDailyTask(button) {
-    const row = button.closest("tr[data-daily-task]");
-    if (!row) return;
-    const fields = Object.fromEntries([...row.querySelectorAll("[data-task-field]")].map((input) => [input.dataset.taskField, input.value.trim()]));
-    if (!fields.description || !TASK_STATES.includes(fields.status)) return showToast("La descripción y el estado son obligatorios.");
-    button.disabled = true;
-    const { error } = await sb.from("visit_daily_tasks")
-      .update({ ...fields, updated_at: new Date().toISOString() })
-      .eq("id", row.dataset.dailyTask);
-    button.disabled = false;
-    if (error) return showToast(`No se pudo guardar la gestión: ${error.message}`);
-    showToast("Gestión actualizada.");
-  }
-  async function addDailyTask(event) {
-    event.preventDefault();
-    if (!selectedPlanId) return showToast("Selecciona una visita con llegada validada.");
-    const description = $("coordTaskDescription").value.trim();
-    if (!description) return showToast("Escribe la descripción de la gestión.");
-    const { error } = await sb.from("visit_daily_tasks").insert({
-      plan_id: selectedPlanId,
-      description,
-      observations: $("coordTaskObservations").value.trim(),
-      status: $("coordTaskStatus").value,
-      created_by: state.profile.id,
-    });
-    if (error) return showToast(`No se pudo agregar la gestión: ${error.message}`);
-    $("coordTaskForm").reset();
-    await loadDailyTasks(selectedPlanId);
-  }
-  function bindVisitWorkflow() {
-    $("planNewBtn")?.addEventListener("click", openPlanningForm);
-    $("planCancelBtn")?.addEventListener("click", closePlanningForm);
-    $("planAddVisitRow")?.addEventListener("click", () => addPlanningRow());
-    $("planVisitRows")?.addEventListener("input", (event) => {
-      const input = event.target.closest(".visit-row-input");
-      if (input) visitRows[Number(input.dataset.index)][input.dataset.field] = input.value;
-    });
-    $("planVisitRows")?.addEventListener("change", (event) => {
-      const input = event.target.closest(".visit-row-input");
-      if (!input) return;
-      visitRows[Number(input.dataset.index)][input.dataset.field] = input.value;
-      renderPlanRows();
-    });
-    $("planVisitRows")?.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-remove-visit]");
-      if (!button) return;
-      visitRows.splice(Number(button.dataset.removeVisit), 1);
-      renderPlanRows();
-    });
-    $("visitSupervisorCheckoutConfirm")?.addEventListener("click", confirmSupervisorCheckout);
-    $("planForm")?.addEventListener("submit", saveWeeklyPlan);
-    $("planWeekStart")?.addEventListener("change", renderPlanRows);
-    $("planRefresh")?.addEventListener("click", loadVisitPlanning);
-    $("coordPanelRefresh")?.addEventListener("click", loadCoordinatorVisitPanel);
-    $("cecomVisitsRefresh")?.addEventListener("click", loadCecomVisitValidation);
-    $("visitSupervisorConfirm")?.addEventListener("click", confirmSupervisorVisit);
-    $("cecomVisitsTable")?.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-visit-checkin], [data-visit-checkout]");
-      if (!button) return;
-      validateCecomVisit(button, button.dataset.visitCheckin ? "validate_visit_checkin" : "validate_visit_checkout");
-    });
-    $("coordTodayVisits")?.addEventListener("click", (event) => {
-      const arrival = event.target.closest("[data-coordinator-arrival]");
-      if (arrival) return markCoordinatorVisitTime(arrival, "arrival");
-      const departure = event.target.closest("[data-coordinator-departure]");
-      if (departure) return markCoordinatorVisitTime(departure, "departure");
-      const button = event.target.closest("[data-manage-visit]");
-      if (button) loadDailyTasks(button.dataset.manageVisit);
-    });
-    $("coordDailyTasks")?.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-save-daily-task]");
-      if (button) saveDailyTask(button);
-    });
-    $("coordTaskForm")?.addEventListener("submit", addDailyTask);
-  }
-  bindVisitWorkflow();
-  window.loadVisitPlanning = loadVisitPlanning;
-  window.loadSupervisorVisitAlert = loadSupervisorVisitAlert;
-  window.loadCecomVisitValidation = loadCecomVisitValidation;
-  window.loadCoordinatorVisitPanel = loadCoordinatorVisitPanel;
-  window.subscribeVisitWorkflow = () => {
-    if (state.visitWorkflowChannel || !state.profile?.id) return;
-    state.visitWorkflowChannel = sb
-      .channel(`visit-workflow-${state.profile.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "visit_plans" }, () => {
-        const activePage = document.querySelector(".page.active")?.id;
-        if (state.profile?.role === "supervisor" && activePage === "page-dashboard") loadSupervisorVisitAlert();
-        if (["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"].includes(state.profile?.role) && activePage === "page-visitas-cecom") loadCecomVisitValidation();
-        if (["admin", "coordinator"].includes(state.profile?.role)) {
-          if (activePage === "page-panel-coordinador") loadCoordinatorVisitPanel();
-          if (activePage === "page-planificacion") loadVisitPlanning();
-        }
-      })
-      .subscribe();
-  };
-  window.refreshSupervisorVisitAlert = loadSupervisorVisitAlert;
 })();
 
 /* MÓDULO: DESGLOSE DE PRODUCTOS EN CONTROL FINAL */
