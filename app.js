@@ -3407,11 +3407,11 @@ function renderScheduleTable() {
   } else {
     tbody.innerHTML = staffRows.map((person) => `
       <tr>
-        <td><strong>${esc(person.full_name)}</strong></td>
-        <td>${esc(storeMap.get(Number(person.store_id)) || `Tienda ${person.store_id}`)}</td>
-        <td>${esc(posMap.get(String(person.position_id)) || "—")}</td>
+        <td><strong>${escapeReceptionHtml(person.full_name)}</strong></td>
+        <td>${escapeReceptionHtml(storeMap.get(Number(person.store_id)) || `Tienda ${person.store_id}`)}</td>
+        <td>${escapeReceptionHtml(posMap.get(String(person.position_id)) || "—")}</td>
         <td>${editable
-          ? `<button type="button" class="sched-mini-btn danger" data-del-staff="${esc(person.id)}">Eliminar</button>`
+          ? `<button type="button" class="sched-mini-btn danger" data-del-staff="${escapeReceptionHtml(person.id)}">Eliminar</button>`
           : "<small>Solo lectura</small>"}</td>
       </tr>`).join("");
   }
