@@ -1,4 +1,4 @@
-const CACHE_NAME = "rio-gestion-static-v3";
+const CACHE_NAME = "rio-gestion-static-v4";
 const APP_SHELL = [
   "./",
   "./index.html",
