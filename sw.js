@@ -1,4 +1,4 @@
-const CACHE_NAME = "rio-gestion-static-v4";
+const CACHE_NAME = "rio-gestion-static-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -68,7 +68,8 @@ self.addEventListener("fetch", (event) => {
       if (response.ok && [".js", ".css", ".json", ".html", ".svg"].some((extension) =>
         url.pathname.endsWith(extension)
       )) {
-        event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone())));
+        const cacheCopy = response.clone();
+        event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, cacheCopy)));
       }
       return response;
     } catch (error) {
