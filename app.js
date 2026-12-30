@@ -64,6 +64,7 @@ const state = {
 };
 
 const ROLE_LABELS = {
+  super_admin: "Dueño del sistema",
   admin: "Administrador Nacional",
   cecom: "CECOM Nacional",
   coordinator: "Coordinador Regional",
@@ -86,6 +87,15 @@ function normalizeRole(value) {
   if (["operador"].includes(role)) return "operator";
   if (["cecom_nacional"].includes(role)) return "cecom";
   return role;
+}
+
+function isAdminRole(value = state.profile?.role) {
+  return ["admin", "super_admin"].includes(normalizeRole(value));
+}
+
+function hasAnyRole(roles, value = state.profile?.role) {
+  const role = normalizeRole(value);
+  return roles.includes(role) || (role === "super_admin" && roles.includes("admin"));
 }
 
 const DEFAULT_POSITIONS = ["Supervisor PCP", "Operador CECOM", "Inspector PCP"];
@@ -844,7 +854,7 @@ function switchPage(pageId, templateCode = "") {
   }
   if (pageId === "historial" && state.profile) {
     loadHistoryModule();
-    if (state.profile.role === "admin") loadOperationalArchives();
+    if (isAdminRole()) loadOperationalArchives();
   }
   if (pageId === "recepcion") loadReceptionModule();
   if (pageId === "notificaciones") loadNotificationCenter();
@@ -1344,7 +1354,7 @@ function exportReceptionCsv() {
 }
 
 function canEditSchedule() {
-  return ["admin", "coordinator", "supervisor"].includes(state.profile?.role);
+  return hasAnyRole(["admin", "coordinator", "supervisor"]);
 }
 
 function setNavigationMenuOpen(open) {
@@ -1373,6 +1383,7 @@ function closeNavigationMenu() {
 function applyRolePermissions() {
   const role = normalizeRole(state.profile.role);
   state.profile.role = role;
+  const permissionsRole = role === "super_admin" ? "admin" : role;
   document.querySelectorAll(".nav-link, .sidebar-group-label").forEach((el) => {
     el.style.display = "";
   });
@@ -1392,7 +1403,7 @@ function applyRolePermissions() {
     document.documentElement.style.removeProperty("--teal");
     document.documentElement.style.removeProperty("--mint");
   }
-  const usesVioletAdminTheme = role === "admin" && state.profile.ui_theme === "admin-violet";
+  const usesVioletAdminTheme = isAdminRole(role) && state.profile.ui_theme === "admin-violet";
   if (usesVioletAdminTheme) {
     document.documentElement.dataset.theme = "admin-violet";
   } else {
@@ -1412,7 +1423,7 @@ function applyRolePermissions() {
   if ($("rondaActorName")) $("rondaActorName").value = getActorName();
   if ($("storeOperationActor")) $("storeOperationActor").value = getActorName();
 
-  const showUsers = ["admin", "coordinator", "supervisor"].includes(role);
+  const showUsers = hasAnyRole(["admin", "coordinator", "supervisor"], role);
   const usersNav = document.querySelector('.nav-link[data-page="usuarios"]');
   if (usersNav) usersNav.style.display = showUsers ? "" : "none";
   const roleOnlyPages = {
@@ -1424,7 +1435,7 @@ function applyRolePermissions() {
   };
   document.querySelectorAll(".nav-link[data-nav-group]").forEach((link) => {
     const allowed = roleOnlyPages[link.dataset.page];
-    if (allowed) link.style.display = allowed.includes(role) ? "" : "none";
+    if (allowed) link.style.display = allowed.includes(permissionsRole) ? "" : "none";
   });
   const supervisorAlert = $("visitSupervisorAlert");
   if (supervisorAlert && role !== "supervisor") supervisorAlert.hidden = true;
@@ -1447,7 +1458,7 @@ function applyRolePermissions() {
     });
   }
   const presenceHeader = $("userPresenceHeader");
-  if (presenceHeader) presenceHeader.style.display = role === "admin" ? "" : "none";
+  if (presenceHeader) presenceHeader.style.display = isAdminRole(role) ? "" : "none";
 
   if (role === "operator") {
     ["dashboard", "afluencia", "pernocta", "historial"].forEach((p) => {
@@ -1459,15 +1470,15 @@ function applyRolePermissions() {
 
   const capEditor = $("fuelCapacityEditor");
   if (capEditor) {
-    capEditor.style.display = ["admin", "coordinator", "supervisor"].includes(role) ? "block" : "none";
+    capEditor.style.display = hasAnyRole(["admin", "coordinator", "supervisor"], role) ? "block" : "none";
   }
 
   const operationHistoryPanel = $("storeOperationEventHistoryPanel");
   if (operationHistoryPanel) {
     operationHistoryPanel.style.display =
-      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
+      hasAnyRole(["admin", "cecom", "coordinator"], role) ? "" : "none";
   }
-  const canViewStoreOperationCounts = ["admin", "cecom", "coordinator"].includes(role);
+  const canViewStoreOperationCounts = hasAnyRole(["admin", "cecom", "coordinator"], role);
   ["dashStoreOpened", "dashStorePreopening", "dashStoreClosed"].forEach((id) => {
     const metricCard = $(id)?.closest(".metric-card");
     if (metricCard) metricCard.style.display = canViewStoreOperationCounts ? "" : "none";
@@ -1475,12 +1486,12 @@ function applyRolePermissions() {
   const dashboardOperationPanel = $("dashboardStoreEventsPanel");
   if (dashboardOperationPanel) {
     dashboardOperationPanel.style.display =
-      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
+      hasAnyRole(["admin", "cecom", "coordinator"], role) ? "" : "none";
   }
   const operationNotificationsPanel = $("storeOperationNotificationsPanel");
   if (operationNotificationsPanel) {
     operationNotificationsPanel.style.display =
-      ["admin", "cecom", "coordinator"].includes(role) ? "" : "none";
+      hasAnyRole(["admin", "cecom", "coordinator"], role) ? "" : "none";
   }
   document.querySelectorAll(".sidebar-group-label[data-nav-group]").forEach((label) => {
     const group = label.dataset.navGroup;
@@ -1496,10 +1507,10 @@ function applyRolePermissions() {
 
   const triggerBtn = $("alarmTriggerBtn");
   if (triggerBtn) {
-    triggerBtn.style.display = ["admin", "cecom"].includes(role) ? "" : "none";
+    triggerBtn.style.display = hasAnyRole(["admin", "cecom"], role) ? "" : "none";
   }
 
-  const canAdminister = role === "admin";
+  const canAdminister = isAdminRole(role);
   if ($("editUserCard")) $("editUserCard").style.display = canAdminister ? "" : "none";
   if ($("storeAdminCard")) $("storeAdminCard").style.display = canAdminister ? "" : "none";
   if ($("usersTabEditar")) $("usersTabEditar").style.display = canAdminister ? "" : "none";
@@ -1512,7 +1523,7 @@ function applyRolePermissions() {
   }
 
   const isMonday = new Date().getDay() === 1;
-  if (isMonday && ["admin", "cecom", "operator", "supervisor", "coordinator"].includes(role)) {
+  if (isMonday && hasAnyRole(["admin", "cecom", "operator", "supervisor", "coordinator"], role)) {
     $("alarmBanner")?.classList.add("show");
   }
   if (role === "inspector") {
@@ -1543,7 +1554,7 @@ async function loadCatalogs() {
 
   const role = state.profile.role;
   const catalogStores = stores || [];
-  if (["admin", "cecom"].includes(role)) {
+  if (hasAnyRole(["admin", "cecom"], role)) {
     state.visibleStores = [...catalogStores];
   } else if (role === "coordinator") {
     state.visibleStores = catalogStores.filter(
@@ -2206,7 +2217,7 @@ function renderStoreOperationEventRows(rows) {
 }
 
 async function loadStoreOperationEvents() {
-  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
+  if (!hasAnyRole(["admin", "cecom", "coordinator"])) return;
   const status = $("storeOperationHistoryStatus");
   const meta = $("storeOperationHistoryMeta");
   const applyButton = $("storeOperationApply");
@@ -2290,7 +2301,7 @@ async function loadStoreOperationEvents() {
 }
 
 async function loadStoreOperationNotifications(append = false) {
-  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
+  if (!hasAnyRole(["admin", "cecom", "coordinator"])) return;
   const status = $("storeOperationNotificationsStatus");
   const meta = $("storeOperationNotificationsMeta");
   const tbody = $("storeOperationNotificationsTable");
@@ -2500,7 +2511,7 @@ async function saveStoreOperationEvent(event) {
     form.reset();
     setCurrentUserStoreDefault("storeOperationStore");
     if ($("storeOperationActor")) $("storeOperationActor").value = getActorName();
-    if (["admin", "cecom", "coordinator"].includes(state.profile?.role)) {
+    if (hasAnyRole(["admin", "cecom", "coordinator"])) {
       await loadStoreOperationEvents();
     }
   } catch (error) {
@@ -2513,7 +2524,7 @@ async function saveStoreOperationEvent(event) {
 }
 
 async function loadOperationalArchives() {
-  if (state.profile?.role !== "admin") return;
+  if (!isAdminRole()) return;
   const status = $("operationalArchivesStatus");
   const tbody = $("operationalArchivesTable");
   if (!status || !tbody) return;
@@ -3128,7 +3139,7 @@ window.refreshValijasModule = async () => {
 };
 
 function populateSelects() {
-  const isNational = ["admin", "cecom"].includes(state.profile?.role);
+  const isNational = hasAnyRole(["admin", "cecom"]);
   const fixedRegionId =
     state.profile?.region_id ??
     state.visibleStores[0]?.region_id ??
@@ -3206,15 +3217,15 @@ function populateSelects() {
   const newRole = $("newRole");
   if (newRole) {
     let roles = [];
-    if (state.profile.role === "admin") {
+    if (isAdminRole()) {
       roles = [
-        "admin",
         "cecom",
         "coordinator",
         "supervisor",
         "operator",
         "inspector",
       ];
+      if (state.profile.role === "super_admin") roles.unshift("admin");
     }
     else if (state.profile.role === "coordinator") roles = ["supervisor", "operator", "inspector"];
     else if (state.profile.role === "supervisor") roles = ["inspector"];
@@ -3223,10 +3234,12 @@ function populateSelects() {
   }
   const editRole = $("editUserRole");
   if (editRole) {
-    editRole.innerHTML = [
+    const roles = [
       "cecom", "cecom_operator", "coordinator", "supervisor", "operator", "inspector",
       "gerente", "gerente_nacional", "manager", "national_manager",
-    ]
+    ];
+    if (state.profile.role === "super_admin") roles.unshift("admin");
+    editRole.innerHTML = roles
       .map((role) => `<option value="${role}">${ROLE_LABELS[role]}</option>`)
       .join("");
   }
@@ -3238,7 +3251,7 @@ function populateSelects() {
 function populateStoreEditor() {
   const select = $("storeEditSelect");
   const regionSelect = $("storeEditRegion");
-  if (!select || !regionSelect || state.profile?.role !== "admin") return;
+  if (!select || !regionSelect || !isAdminRole()) return;
 
   const store = state.visibleStores.find(
     (item) => String(item.id) === String(select.value)
@@ -3314,7 +3327,7 @@ function setEditUserLocationOptions(user = null) {
 
 function populateEditUserForm(userId = "") {
   const select = $("editUserSelect");
-  if (!select || state.profile?.role !== "admin") return;
+  if (!select || !isAdminRole()) return;
 
   const user = state.profiles.find((profile) => profile.id === (userId || select.value));
   if (!user) return;
@@ -3404,7 +3417,7 @@ function renderScheduleTable() {
   renderScheduleStaffTargets(
     filteredStores,
     staffRows,
-    state.profile?.role === "admin"
+    isAdminRole()
   );
 
   tbody.querySelectorAll("[data-del-staff]").forEach((btn) => {
@@ -3736,7 +3749,7 @@ function renderScheduleAttendance() {
   const availabilityPanel = $("shiftAvailabilityPanel");
   if (!availabilityPanel) return;
   const nationalRoles = ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"];
-  availabilityPanel.style.display = nationalRoles.includes(state.profile?.role) ? "" : "none";
+  availabilityPanel.style.display = hasAnyRole(nationalRoles) ? "" : "none";
   if (availabilityPanel.style.display === "none") return;
   const shiftRows = $("shiftAvailabilityTable");
   if (!shiftRows) return;
@@ -3926,7 +3939,7 @@ async function updateCurrentUserPresence() {
       `No se pudo registrar tu conexión: ${error.message}. Revisa user-presence.sql y las políticas RLS.`;
     console.error("No se pudo actualizar la presencia del usuario:", error);
     const presenceMeta = $("userPresenceMeta");
-    if (presenceMeta && state.profile?.role === "admin") {
+    if (presenceMeta && isAdminRole()) {
       presenceMeta.textContent = state.presenceWriteError;
     }
   } else {
@@ -3947,7 +3960,7 @@ async function startUserPresenceHeartbeat() {
   state.presenceHeartbeatTimer = setInterval(() => {
     updateCurrentUserPresence();
     if (
-      state.profile?.role === "admin" &&
+      isAdminRole() &&
       $("page-usuarios")?.classList.contains("active")
     ) {
       loadUsers();
@@ -3995,7 +4008,7 @@ function updateFuelCapacityDisplay() {
 }
 
 async function loadUsers() {
-  if (!["admin", "coordinator", "supervisor"].includes(state.profile.role)) return;
+  if (!hasAnyRole(["admin", "coordinator", "supervisor"])) return;
   const tbody = $("usersTable");
   const { data, error } = await sb
     .from("profiles")
@@ -4014,22 +4027,10 @@ async function loadUsers() {
     ...profile,
     role: normalizeRole(profile.role),
   }));
-  const adminRoleOption = [...($("newRole")?.options || [])].find((option) => option.value === "admin");
-  if (adminRoleOption) {
-    const adminCount = state.profiles.filter((profile) => profile.role === "admin").length;
-    adminRoleOption.disabled = adminCount >= 2;
-    adminRoleOption.hidden = adminCount >= 2;
-    adminRoleOption.title = adminCount >= 2 ? "Ya existen las dos cuentas de administrador permitidas." : "";
-    if (adminCount >= 2 && $("newRole")?.value === "admin") {
-      const firstAllowedRole = [...$("newRole").options].find((option) => !option.disabled);
-      if (firstAllowedRole) $("newRole").value = firstAllowedRole.value;
-      updateNewUserLocationFields();
-    }
-  }
   if (!tbody) return;
   state.userPresence = new Map();
   let presenceLoadError = false;
-  if (state.profile.role === "admin" && state.profiles.length) {
+  if (isAdminRole() && state.profiles.length) {
     const { data: presenceRows, error: presenceError } = await sb
       .from("user_presence")
       .select("profile_id,last_seen_at")
@@ -4059,13 +4060,13 @@ async function loadUsers() {
     }
   }
 
-  if (state.profile.role === "admin") {
+  if (isAdminRole()) {
     const editSelect = $("editUserSelect");
     if (editSelect) {
       const previouslySelected = editSelect.value;
       editSelect.replaceChildren(
         ...state.profiles
-          .filter((user) => user.id !== state.profile.id && user.role !== "admin")
+          .filter((user) => user.id !== state.profile.id && (isAdminRole() && state.profile.role === "super_admin" || user.role !== "admin"))
           .map((user) => new Option(user.username, user.id))
       );
       if (state.profiles.some((user) => user.id === previouslySelected)) {
@@ -4079,7 +4080,7 @@ async function loadUsers() {
     .map((u) => {
       const lastSeen = state.userPresence.get(String(u.id));
       const isOnline = Boolean(u.active && lastSeen && Date.now() - new Date(lastSeen).getTime() <= 90_000);
-      const connectionStatus = state.profile.role !== "admin"
+      const connectionStatus = !isAdminRole()
         ? "—"
         : presenceLoadError
           ? "No disponible"
@@ -4095,19 +4096,19 @@ async function loadUsers() {
         <td>${esc(u.phone_number || "—")}</td>
         <td>${ROLE_LABELS[u.role] || u.role}</td>
         <td><span class="status-tag ${u.active ? "success" : ""}">${u.active ? "Activo" : "Bloqueado"}</span></td>
-        <td>${state.profile.role === "admin"
+        <td>${isAdminRole()
           ? `<span class="status-tag ${isOnline ? "success" : ""}">${connectionStatus}</span>`
           : "—"}</td>
         <td>
           ${
             u.id === state.profile.id
               ? "<small>Tu cuenta</small>"
-              : u.role === "admin"
+              : u.role === "admin" && state.profile.role !== "super_admin"
               ? "<small>Cuenta administrativa protegida</small>"
-              : `${state.profile.role === "admin" ? `<button class="button button-soft" data-edit-user="${u.id}" type="button">Editar</button> ` : ""}
+              : `${isAdminRole() ? `<button class="button button-soft" data-edit-user="${u.id}" type="button">Editar</button> ` : ""}
                  <button class="button button-soft" data-toggle-user="${u.id}" data-active="${u.active ? "0" : "1"}" type="button">${
                    u.active ? "Bloquear" : "Activar"
-                 }</button>`
+                 }</button>${state.profile.role === "super_admin" ? ` <button class="button button-danger" data-delete-user="${u.id}" type="button">Eliminar</button>` : ""}`
           }
         </td>
       </tr>`
@@ -4135,12 +4136,28 @@ async function loadUsers() {
       }
     });
   });
+
+  tbody.querySelectorAll("[data-delete-user]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const target_user_id = btn.getAttribute("data-delete-user");
+      const target = state.profiles.find((profile) => profile.id === target_user_id);
+      if (!target || target.id === state.profile.id) return;
+      if (!window.confirm(`Se eliminará permanentemente la cuenta ${target.username}. Esta acción no se puede deshacer. ¿Continuar?`)) return;
+      try {
+        await callManageUsers({ action: "delete", target_user_id });
+        showToast(`Cuenta ${target.username} eliminada.`);
+        await loadUsers();
+      } catch (error) {
+        showToast("Error eliminando cuenta: " + error.message);
+      }
+    });
+  });
 }
 
 async function loadPendingRegistrationRequests() {
   const panel = $("pendingRegistrationsPanel");
   const tbody = $("pendingRegistrationsTable");
-  if (!panel || !tbody || state.profile?.role !== "admin") return;
+  if (!panel || !tbody || !isAdminRole()) return;
   panel.hidden = false;
   const { data, error } = await sb
     .from("pending_registrations")
@@ -4151,7 +4168,7 @@ async function loadPendingRegistrationRequests() {
     tbody.innerHTML = `<tr><td colspan="7">No se pudieron cargar solicitudes: ${esc(error.message)}</td></tr>`;
     return;
   }
-  const roleOptions = ["operator", "supervisor", "coordinator", "cecom", "admin"]
+  const roleOptions = ["operator", "supervisor", "coordinator", "cecom", ...(state.profile.role === "super_admin" ? ["admin"] : [])]
     .map((role) => `<option value="${role}">${esc(ROLE_LABELS[role] || role)}</option>`).join("");
   tbody.innerHTML = (data || []).map((request) => `
     <tr>
@@ -4360,7 +4377,7 @@ function subscribeStoreOperationEvents() {
 }
 
 function subscribeStoreOperationNotifications() {
-  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
+  if (!hasAnyRole(["admin", "cecom", "coordinator"])) return;
   if (state.operationNotificationChannel) sb.removeChannel(state.operationNotificationChannel);
   state.operationNotificationChannel = sb
     .channel(`rio-store-operation-notifications-${state.profile.id}`)
@@ -4396,7 +4413,7 @@ async function refreshDashboardStoreOperationEvents(stores) {
   const preopeningMeta = $("dashStorePreopeningMeta");
   const closedMeta = $("dashStoreClosedMeta");
   if (!panel || !tableBody || !meta) return;
-  if (!["admin", "cecom", "coordinator"].includes(state.profile?.role)) return;
+  if (!hasAnyRole(["admin", "cecom", "coordinator"])) return;
   const selectedDate = $("dashboardDate")?.value || todayISO();
   const selectedDateLabel = new Date(`${selectedDate}T00:00:00`).toLocaleDateString("es-VE");
   if (!stores.length) {
@@ -5758,7 +5775,7 @@ function bindEvents() {
 
   $("editUserForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (state.profile?.role !== "admin") {
+    if (!isAdminRole()) {
       return showToast("Solo el administrador puede editar cuentas.");
     }
 
@@ -5806,7 +5823,7 @@ function bindEvents() {
   $("storeEditSelect")?.addEventListener("change", populateStoreEditor);
   $("storeEditForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (state.profile?.role !== "admin") {
+    if (!isAdminRole()) {
       return showToast("Solo el administrador puede editar tiendas.");
     }
 
@@ -6047,7 +6064,7 @@ function bindEvents() {
     showToast("Archivo preparado para Excel.");
   });
   $("clearOperationalDataBtn")?.addEventListener("click", async () => {
-    if (state.profile?.role !== "admin") {
+    if (!isAdminRole()) {
       return showToast("Solo un administrador puede reiniciar los datos del piloto.");
     }
     $("pilotResetConfirmation").value = "";
@@ -6059,7 +6076,7 @@ function bindEvents() {
   });
   $("pilotResetConfirmBtn")?.addEventListener("click", async (event) => {
     event.preventDefault();
-    if (state.profile?.role !== "admin" || $("pilotResetConfirmation").value !== "ACEPTAR") return;
+    if (!isAdminRole() || $("pilotResetConfirmation").value !== "ACEPTAR") return;
     const button = $("clearOperationalDataBtn");
     if (button) button.disabled = true;
     try {
@@ -6110,7 +6127,7 @@ function bindEvents() {
     const target = event.target instanceof Element
       ? event.target.closest("[data-verify-operational-archive]")
       : null;
-    if (!(target instanceof HTMLButtonElement) || state.profile?.role !== "admin") return;
+    if (!(target instanceof HTMLButtonElement) || !isAdminRole()) return;
 
     const batchId = target.dataset.verifyOperationalArchive;
     if (!batchId) return;
@@ -6144,7 +6161,7 @@ function bindEvents() {
     const target = event.target instanceof Element
       ? event.target.closest("[data-restore-operational-archive]")
       : null;
-    if (!(target instanceof HTMLButtonElement) || state.profile?.role !== "admin") return;
+    if (!(target instanceof HTMLButtonElement) || !isAdminRole()) return;
 
     const batchId = target.dataset.restoreOperationalArchive;
     if (!batchId) return;
@@ -7065,7 +7082,7 @@ sb.auth.onAuthStateChange((_event, session) => {
       filterRegion.value = prev;
     }
     const newBtn = $("planNewBtn");
-    if (newBtn) newBtn.style.display = WRITE_ROLES.includes(state.profile?.role) ? "" : "none";
+    if (newBtn) newBtn.style.display = hasAnyRole(WRITE_ROLES) ? "" : "none";
   }
 
   function renderActivityRows() {
@@ -7179,7 +7196,7 @@ sb.auth.onAuthStateChange((_event, session) => {
       tbody.innerHTML = '<tr><td colspan="7">Sin visitas para los filtros seleccionados.</td></tr>';
       return;
     }
-    const canWrite = WRITE_ROLES.includes(state.profile?.role);
+    const canWrite = hasAnyRole(WRITE_ROLES);
     tbody.innerHTML = data
       .map((p) => {
         const responsable = p.operator?.full_name || p.operator?.username || "—";
@@ -7404,7 +7421,7 @@ sb.auth.onAuthStateChange((_event, session) => {
   }
   async function loadVisitPlanning() {
     const tbody = $("planTable");
-    if (!tbody || !state.profile || !["admin", "coordinator"].includes(state.profile.role)) return;
+    if (!tbody || !state.profile || !hasAnyRole(["admin", "coordinator"])) return;
     tbody.innerHTML = '<tr><td colspan="8">Cargando agenda…</td></tr>';
     const { data, error } = await sb
       .from("visit_plans")
@@ -7547,7 +7564,7 @@ sb.auth.onAuthStateChange((_event, session) => {
   }
   async function loadCoordinatorVisitPanel() {
     const tbody = $("coordTodayVisits");
-    if (!tbody || !["admin", "coordinator"].includes(state.profile?.role)) return;
+    if (!tbody || !hasAnyRole(["admin", "coordinator"])) return;
     tbody.innerHTML = '<tr><td colspan="5">Cargando agenda de hoy…</td></tr>';
     const { data, error } = await sb
       .from("visit_plans")
@@ -7742,8 +7759,8 @@ sb.auth.onAuthStateChange((_event, session) => {
       .on("postgres_changes", { event: "*", schema: "public", table: "visit_plans" }, () => {
         const activePage = document.querySelector(".page.active")?.id;
         if (state.profile?.role === "supervisor" && activePage === "page-dashboard") loadSupervisorVisitAlert();
-        if (["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"].includes(state.profile?.role) && activePage === "page-visitas-cecom") loadCecomVisitValidation();
-        if (["admin", "coordinator"].includes(state.profile?.role)) {
+        if (hasAnyRole(["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"]) && activePage === "page-visitas-cecom") loadCecomVisitValidation();
+        if (hasAnyRole(["admin", "coordinator"])) {
           if (activePage === "page-panel-coordinador") loadCoordinatorVisitPanel();
           if (activePage === "page-planificacion") loadVisitPlanning();
         }
