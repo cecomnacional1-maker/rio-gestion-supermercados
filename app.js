@@ -805,6 +805,7 @@ function setActiveNav(pageId, templateCode = "") {
 
 function switchPage(pageId, templateCode = "") {
   const role = normalizeRole(state.profile?.role);
+  const permissionsRole = role === "super_admin" ? "admin" : role;
   const pageRoles = {
     "panel-coordinador": ["admin", "coordinator"],
     planificacion: ["admin", "coordinator"],
@@ -813,10 +814,10 @@ function switchPage(pageId, templateCode = "") {
     notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
   };
   const allowedRoles = pageRoles[pageId];
-  if ((role === "inspector" && pageId !== "recepcion") ||
-      (role === "cecom_operator" && !["recepcion", "rondas"].includes(pageId)) ||
-      (allowedRoles && !allowedRoles.includes(role))) {
-    pageId = role === "inspector" || role === "cecom_operator" ? "recepcion" : "dashboard";
+  if ((permissionsRole === "inspector" && pageId !== "recepcion") ||
+      (permissionsRole === "cecom_operator" && !["recepcion", "rondas"].includes(pageId)) ||
+      (allowedRoles && !allowedRoles.includes(permissionsRole))) {
+    pageId = permissionsRole === "inspector" || permissionsRole === "cecom_operator" ? "recepcion" : "dashboard";
     templateCode = "";
   }
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
@@ -5002,6 +5003,10 @@ async function initializeAuthenticatedApp() {
     return;
   }
 
+  if (typeof window.initDynamicFormatsModule === "function") {
+    await window.initDynamicFormatsModule();
+  }
+
   await startUserPresenceHeartbeat();
   await Promise.all([
     loadUsers(),
@@ -5020,10 +5025,6 @@ async function initializeAuthenticatedApp() {
   await loadNotificationCenter();
   subscribeUserNotifications();
   checkCountReminders();
-
-  if (typeof window.initDynamicFormatsModule === "function") {
-    await window.initDynamicFormatsModule();
-  }
   if (typeof window.refreshValijasModule === "function") {
     await window.refreshValijasModule();
   }
