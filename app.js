@@ -893,6 +893,10 @@ function escapeReceptionHtml(value) {
   })[character]);
 }
 
+function esc(value) {
+  return escapeReceptionHtml(value);
+}
+
 function receptionStageLabel(stage) {
   return { gate: "En portón", dock: "En muelle", exit: "Salida" }[stage] || stage || "—";
 }
