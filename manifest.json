@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "Río Gestión",
+  "short_name": "Río Gestión",
+  "description": "Gestión operativa multi-tienda de Supermercados Río",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#103b46",
+  "background_color": "#f2f6f5",
+  "icons": [
+    {
+      "src": "./pwa/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#103b46" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Río Gestión" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="apple-touch-icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <link rel="icon" href="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" />
     <title>Río Gestión</title>
     <link rel="stylesheet" href="./styles.css?v=40" />
@@ -102,6 +107,7 @@
           <span><strong>RÍO <b>GESTIÓN</b></strong><small>SEGURIDAD · OPERACIONES</small></span>
         </a>
         <div class="topbar-right">
+          <button class="button button-soft" id="installAppBtn" type="button" hidden>Instalar App</button>
           <span class="clock-pill" id="liveClock" aria-live="polite">—</span>
           <span class="clock-pill" id="liveBcv" title="Tasa oficial BCV">BCV: —</span>
           <span class="demo-pill" id="envPill"><i></i> CONECTADO</span>
@@ -185,7 +191,7 @@
 
             <button class="nav-link" data-page="arqueos" data-nav-group="formatos">
               <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="6" width="16" height="12" rx="1.5"/><path d="M6 6V4a2 2 0 0 1 4 0v2"/><circle cx="10" cy="12" r="2"/></svg></span>
-              Arqueos y Pago Móvil
+              Arqueo de Cajas
             </button>
 
             <button class="nav-link" data-page="valijas" data-nav-group="formatos">
@@ -209,6 +215,10 @@
             <button class="nav-link" data-page="visitas-cecom" data-nav-group="cecom" style="display:none">
               <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m6 10 2.5 2.5L14 7"/></svg></span>
               Control de Visitas en Tienda
+            </button>
+            <button class="nav-link" data-page="visitas-imprevistas" data-nav-group="cecom" style="display:none">
+              <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/></svg></span>
+              Registro de visitas imprevistas
             </button>
 
             <div class="sidebar-group-label" data-nav-group="gestion">Gestión y control</div>
@@ -328,6 +338,27 @@
             <article class="panel table-panel">
               <div class="panel-heading"><div><h2>Conteo de hoy por tienda</h2><p id="dailyTableCaption">Total del día seleccionado</p></div><button class="text-button" data-go="afluencia">Abrir afluencia →</button></div>
               <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Región</th><th>12:00</th><th>15:00</th><th>18:00</th><th>22:00</th><th>Total del día</th><th>Estado</th></tr></thead><tbody id="dashboardTable"></tbody></table></div>
+            </article>
+          </section>
+
+          <section class="page" id="page-visitas-imprevistas">
+            <div class="page-heading">
+              <div><p class="eyebrow">CONTROL DE ACCESO · TRAZABILIDAD</p><h1>Registro de visitas imprevistas</h1><p class="subtitle">Registra coordinadores sin cita y directivos; la entrada se marca al crear el registro.</p></div>
+              <button class="button button-soft" id="adhocVisitsRefresh" type="button">Actualizar</button>
+            </div>
+            <article class="panel">
+              <div class="panel-heading"><div><h2>Nueva llegada</h2><p>El nombre y apellido del visitante y el motivo son obligatorios.</p></div></div>
+              <form id="adhocVisitForm" class="visit-task-form">
+                <label class="field-label">TIPO DE VISITANTE<select id="adhocVisitorType" required><option value="coordinator">Coordinador sin visita programada</option><option value="director">Directivo</option></select></label>
+                <label class="field-label">NOMBRE Y APELLIDO<input id="adhocVisitorName" maxlength="160" required /></label>
+                <label class="field-label">TIENDA<select id="adhocVisitStore" required></select></label>
+                <label class="field-label">MOTIVO / OBSERVACIÓN<input id="adhocVisitReason" maxlength="1000" required /></label>
+                <button class="button button-primary" type="submit">Registrar llegada</button>
+              </form>
+            </article>
+            <article class="panel" style="margin-top:16px">
+              <div class="panel-heading"><div><h2>Entradas y salidas</h2><p id="adhocVisitsMeta">Horas registradas por Supabase para auditoría.</p></div></div>
+              <div class="table-scroll"><table><thead><tr><th>Tipo</th><th>Visitante</th><th>Tienda</th><th>Motivo</th><th>Entrada</th><th>Salida / duración</th><th>Acción</th></tr></thead><tbody id="adhocVisitsTable"></tbody></table></div>
             </article>
           </section>
 
@@ -490,8 +521,8 @@
           <section class="page" id="page-arqueos">
             <div class="page-heading">
               <div>
-                <p class="eyebrow">CONTROL DE CAJA · ARQUEOS Y PAGO MÓVIL</p>
-                <h1>Arqueos y Pago Móvil</h1>
+                <p class="eyebrow">CONTROL DE CAJA · ARQUEO DE CAJAS</p>
+                  <h1>Arqueo de Cajas</h1>
                 <p class="subtitle">Registra la recepción con su número de arqueo y luego asienta la validación visual.</p>
               </div>
               <button class="button button-soft" id="refreshArqueosBtn" type="button">Actualizar</button>
@@ -512,12 +543,11 @@
                   <label class="field-label">TIENDA<select id="arqStore" required></select></label>
                   <div class="schedule-time-fields">
                     <label class="field-label">N° DE ARQUEO<input id="arqNumero" type="text" placeholder="Ej. ARQ-2026-0104" required /></label>
-                    <label class="field-label">CAJA / REF. PAGO MÓVIL<input id="arqRef" type="text" placeholder="Ej. CAJA-01 / PM-8841" required /></label>
+                    <label class="field-label">CAJA / REFERENCIA<input id="arqRef" type="text" placeholder="Ej. CAJA-01 / REF-8841" required /></label>
                   </div>
-                  <label class="field-label">NÚMERO DE FACTURA<input id="arqInvoiceNumber" type="text" maxlength="100" placeholder="Ej. F-00123456" /></label>
                   <div class="schedule-time-fields">
                     <label class="field-label">MONTO RECIBIDO ($)<input id="arqInitUsd" type="number" min="0" step="0.01" value="0" required /></label>
-                    <label class="field-label">MONTO RECIBIDO (Bs)<input id="arqInitBs" type="number" min="0" step="0.01" value="0" required /></label>
+                    <label class="field-label">MONTO RECIBIDO (Bs)<input id="arqInitBs" type="number" min="0" step="0.01" value="0" required /><small class="cash-conversion" id="arqReceivedUsdPreview">Equivalente: — USD</small></label>
                   </div>
                   <label class="field-label">OBSERVACIÓN (OPCIONAL)<input id="arqObsOpen" type="text" /></label>
                   <button class="button button-primary full-width" type="submit">Registrar arqueo (Pendiente visual)</button>
@@ -533,10 +563,14 @@
                   </div>
                   <div class="schedule-time-fields">
                     <label class="field-label">MONTO EN VISUAL ($)<input id="arqCloseUsd" type="number" min="0" step="0.01" value="0" required /></label>
-                    <label class="field-label">MONTO EN VISUAL (Bs)<input id="arqCloseBs" type="number" min="0" step="0.01" value="0" required /></label>
+                    <label class="field-label">MONTO EN VISUAL (Bs)<input id="arqCloseBs" type="number" min="0" step="0.01" value="0" required /><small class="cash-conversion" id="arqVisualUsdPreview">Equivalente: — USD</small></label>
                   </div>
+                  <label class="field-label">ESTATUS DE CUADRE
+                    <select id="arqResultStatus" required><option value="Cuadre exacto">Cuadre exacto</option><option value="Sobrante">Sobrante</option><option value="Faltante">Faltante</option></select>
+                  </label>
                   <label class="field-label">OBSERVACIÓN DE VISUAL (OPCIONAL)<input id="arqObsClose" type="text" /></label>
                   <div id="arqDiffPreview" style="margin:8px 0 12px;font-size:13px;font-weight:700;"></div>
+                  <label class="field-label">NÚMERO DE FACTURA<input id="arqInvoiceNumber" type="text" maxlength="100" placeholder="Ej. F-00123456" /></label>
                   <button class="button button-primary full-width" type="submit">Registrar arqueo conciliado</button>
                 </form>
               </article>
@@ -723,8 +757,8 @@
               </div>
               <div class="table-scroll">
                 <table>
-                  <thead><tr><th>Tienda</th><th>Meta</th><th>Personal activo</th><th>Faltan</th><th>Estado</th></tr></thead>
-                  <tbody id="scheduleStaffTargetTable"><tr><td colspan="5">Cargando personal...</td></tr></tbody>
+                  <thead><tr><th>Tienda</th><th>Inspectores requeridos</th><th>Supervisores requeridos</th><th>Operadores requeridos</th><th>Meta total</th><th>Personal activo</th><th>Faltan</th><th>Estado</th></tr></thead>
+                  <tbody id="scheduleStaffTargetTable"><tr><td colspan="8">Cargando personal...</td></tr></tbody>
                 </table>
               </div>
             </article>
@@ -762,6 +796,18 @@
                 </table>
               </div>
             </article>
+            <section class="schedule-attendance-section" aria-label="Asistencia y disponibilidad">
+              <div class="panel-heading"><div><h2>Headcount por rol</h2><p>Presentes / requeridos y faltantes para la fecha seleccionada.</p></div></div>
+              <div id="roleHeadcountMetrics" class="metric-grid schedule-metrics"></div>
+              <article class="panel table-panel" style="margin-top:16px">
+                <div class="panel-heading schedule-list-heading"><div><h2>Asistencia del día</h2><p>Registra el estado y un motivo breve por persona.</p></div></div>
+                <div class="table-scroll"><table><thead><tr><th>Persona</th><th>Tienda</th><th>Cargo</th><th>Turno planificado</th><th>Asistencia</th><th>Motivo</th><th>Acción</th></tr></thead><tbody id="attendanceTable"><tr><td colspan="7">Selecciona una fecha para cargar la asistencia.</td></tr></tbody></table></div>
+              </article>
+              <article class="panel table-panel" id="shiftAvailabilityPanel" style="margin-top:16px;display:none">
+                <div class="panel-heading"><div><h2>Disponibilidad por turno</h2><p>Disponibilidad del personal asignado a cada turno en tiempo real.</p></div></div>
+                <div class="table-scroll"><table><thead><tr><th>Turno</th><th>Supervisores disponibles</th><th>Operadores disponibles</th></tr></thead><tbody id="shiftAvailabilityTable"></tbody></table></div>
+              </article>
+            </section>
           </section>
 
           <section class="page" id="page-usuarios">
@@ -776,7 +822,7 @@
               <div class="users-tab-panel active" data-tab-panel="lista">
                 <article class="panel">
                   <div class="panel-heading"><div><h2>Usuarios en tu alcance</h2><p id="userPresenceMeta">El administrador puede ver la conexión; se actualiza cada 30 segundos.</p></div></div>
-                  <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado de cuenta</th><th id="userPresenceHeader">Conexión</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
+                  <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Teléfono</th><th>Rol</th><th>Estado de cuenta</th><th id="userPresenceHeader">Conexión</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
                 </article>
               </div>
               <div class="users-tab-panel" data-tab-panel="crear">
@@ -785,6 +831,7 @@
                   <form id="createUserForm">
                     <label class="field-label">USUARIO<input id="newUsername" type="text" required placeholder="ej. sup_marques" /></label>
                     <label class="field-label">NOMBRE COMPLETO<input id="newFullName" type="text" required /></label>
+                    <label class="field-label">NÚMERO DE TELÉFONO<input id="newPhoneNumber" type="tel" maxlength="32" autocomplete="tel" /></label>
                     <label class="field-label">CONTRASEÑA TEMPORAL (MÍN. 8)<input id="newPassword" type="password" minlength="8" required /></label>
                     <small>El usuario deberá crear su contraseña personal al iniciar sesión por primera vez.</small>
                     <label class="field-label">ROL<select id="newRole"></select></label>
@@ -803,6 +850,9 @@
                     </label>
                     <label class="field-label">NOMBRE COMPLETO
                       <input id="editUserFullName" type="text" required />
+                    </label>
+                    <label class="field-label">NÚMERO DE TELÉFONO
+                      <input id="editUserPhoneNumber" type="tel" maxlength="32" autocomplete="tel" />
                     </label>
                     <label class="field-label">COLOR PERSONAL (OPCIONAL)
                       <input id="editUserColor" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#176b66" />
@@ -861,7 +911,7 @@
             </div>
             <article class="panel">
               <div class="panel-heading"><div><h2>Mis visitas de hoy</h2><p id="coordTodayMeta">Cargando agenda…</p></div></div>
-              <div class="table-scroll"><table><thead><tr><th>Tienda</th><th>Tareas planificadas</th><th>Supervisor</th><th>CECOM</th><th>Gestión del día</th></tr></thead><tbody id="coordTodayVisits"><tr><td colspan="5">Cargando…</td></tr></tbody></table></div>
+              <div class="table-scroll"><table><thead><tr><th>Tienda y coordinador</th><th>Tareas planificadas / gestionadas</th><th>Supervisor</th><th>Check-in CECOM</th><th>Mi llegada</th><th>Mi salida</th><th>Permanencia</th><th>Acciones</th></tr></thead><tbody id="coordTodayVisits"><tr><td colspan="8">Cargando…</td></tr></tbody></table></div>
             </article>
             <article class="panel" id="coordTaskPanel" style="margin-top:16px" hidden>
               <div class="panel-heading"><div><h2 id="coordTaskTitle">Registro de tareas</h2><p>Actualiza tareas precargadas o agrega una gestión realizada durante la visita.</p></div></div>
@@ -881,7 +931,7 @@
               <button class="button button-soft" id="cecomVisitsRefresh" type="button">Actualizar</button>
             </div>
             <article class="panel">
-              <div class="panel-heading"><div><h2>Visitas programadas</h2><p id="cecomVisitsMeta">Solo CECOM Nacional puede registrar las validaciones.</p></div></div>
+              <div class="panel-heading"><div><h2>Visitas programadas</h2><p id="cecomVisitsMeta">CECOM Nacional registra las validaciones; administración y gerencia tienen vista de consulta.</p></div></div>
               <div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Tienda</th><th>Coordinador</th><th>Tareas previstas</th><th>Llegada Supervisor</th><th>Llegada CECOM</th><th>Salida CECOM</th><th>Salida Supervisor</th><th>Acciones</th></tr></thead><tbody id="cecomVisitsTable"><tr><td colspan="9">Cargando…</td></tr></tbody></table></div>
             </article>
           </section>
@@ -909,7 +959,7 @@
             </article>
             <article class="panel" style="margin-top:16px">
               <div class="panel-heading"><div><h2>Agenda regional publicada</h2><p id="planMeta">Cargando visitas…</p></div><button class="button button-soft" id="planRefresh" type="button">Actualizar</button></div>
-              <div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Tienda</th><th>Coordinador</th><th>Tareas previstas</th><th>Confirmación supervisor</th><th>Llegada / salida CECOM</th><th>Salida Supervisor</th></tr></thead><tbody id="planTable"></tbody></table></div>
+              <div class="table-scroll"><table><thead><tr><th>Fecha</th><th>Tienda</th><th>Coordinador</th><th>Tareas previstas</th><th>Confirmación supervisor</th><th>Llegada / salida CECOM</th><th>Marcas del coordinador / permanencia</th><th>Salida Supervisor</th></tr></thead><tbody id="planTable"></tbody></table></div>
             </article>
           </section>
 
@@ -1179,7 +1229,23 @@
         </div>
       </form>
     </dialog>
+    <dialog class="photo-gallery-dialog" id="photoGalleryModal" aria-label="Galería de evidencias">
+      <div class="photo-gallery-shell">
+        <div class="photo-gallery-header"><strong id="photoGalleryTitle">Evidencia fotográfica</strong><button class="button button-soft" id="photoGalleryClose" type="button" aria-label="Cerrar galería">Cerrar</button></div>
+        <div class="photo-gallery-stage" id="photoGalleryStage">
+          <div class="photo-gallery-spinner" id="photoGallerySpinner" role="status">Cargando foto…</div>
+          <img id="photoGalleryImage" alt="Evidencia" hidden />
+          <p id="photoGalleryError" hidden>No se pudo cargar la foto.</p>
+          <button class="photo-gallery-nav previous" id="photoGalleryPrevious" type="button" aria-label="Foto anterior">‹</button>
+          <button class="photo-gallery-nav next" id="photoGalleryNext" type="button" aria-label="Foto siguiente">›</button>
+        </div>
+        <div class="photo-gallery-footer"><div><strong id="photoGalleryMeta"></strong><small id="photoGalleryCounter"></small></div><a class="button button-primary" id="photoGalleryDownload" href="#" download>Descargar foto</a></div>
+      </div>
+    </dialog>
+    <dialog class="pilot-reset-dialog" id="iosInstallDialog" aria-labelledby="iosInstallTitle">
+      <form method="dialog"><h2 id="iosInstallTitle">Agregar Río Gestión a inicio</h2><p>En Safari, pulsa <strong>Compartir</strong> y selecciona <strong>Agregar a pantalla de inicio</strong>. Luego abre Río Gestión desde el nuevo ícono.</p><div class="pilot-reset-actions"><button class="button button-primary" value="close">Entendido</button></div></form>
+    </dialog>
     <script src="./vendor/supabase.js"></script>
-    <script charset="utf-8" src="./app.js?v=68"></script>
+    <script charset="utf-8" src="./app.js?v=70"></script>
   </body>
 </html>

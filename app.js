@@ -23,6 +23,9 @@ const state = {
   scheduleShifts: [],
   scheduleStaff: [],
   scheduleAssignments: [],
+  scheduleAttendance: [],
+  scheduleAttendanceChannel: null,
+  adHocDurationTimer: null,
   bcvRate: Number(localStorage.getItem("rio_bcv_rate") || 0),
   audioCtx: null,
   alarmInterval: null,
@@ -34,7 +37,13 @@ const state = {
   notificationChannel: null,
   notificationReminderTimer: null,
   localNotifications: [],
+  photoGalleries: new Map(),
+  photoGallerySequence: 0,
+  photoGalleryItems: [],
+  photoGalleryIndex: 0,
+  installPrompt: null,
   visitWorkflowChannel: null,
+  visitDurationTimer: null,
   afluenciaGroup: "day",
   afluenciaCsvRows: [],
   historyRows: [],
@@ -52,6 +61,11 @@ const ROLE_LABELS = {
   supervisor: "Supervisor de Tienda",
   operator: "Operador",
   inspector: "Inspector",
+  cecom_operator: "Operador CENDI",
+  gerente: "Gerente Nacional",
+  gerente_nacional: "Gerente Nacional",
+  manager: "Gerente Nacional",
+  national_manager: "Gerente Nacional",
 };
 
 const DEFAULT_POSITIONS = ["Supervisor PCP", "Operador CECOM", "Inspector PCP"];
@@ -185,6 +199,7 @@ async function fetchBcvRate() {
     rateInput.value = state.bcvRate.toFixed(4);
     updateCfUsdPreview();
   }
+  updateArqueoUsdPreviews();
 }
 
 function showToast(msg) {
@@ -193,6 +208,151 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.add("show");
   setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+function initializePwa() {
+  const installButton = $("installAppBtn");
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register("./sw.js").catch((error) => {
+      console.error("No se pudo registrar el Service Worker:", error);
+    });
+  }
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    state.installPrompt = event;
+    if (installButton) installButton.hidden = false;
+  });
+  window.addEventListener("appinstalled", () => {
+    state.installPrompt = null;
+    if (installButton) installButton.hidden = true;
+    showToast("Río Gestión se instaló correctamente.");
+  });
+  installButton?.addEventListener("click", async () => {
+    if (state.installPrompt) {
+      state.installPrompt.prompt();
+      const { outcome } = await state.installPrompt.userChoice;
+      if (outcome === "accepted") showToast("Instalación iniciada.");
+      state.installPrompt = null;
+      installButton.hidden = true;
+      return;
+    }
+    if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) {
+      $("iosInstallDialog")?.showModal();
+      return;
+    }
+    showToast("Para instalar, abre el menú del navegador y selecciona Instalar aplicación o Agregar a pantalla de inicio.");
+  });
+  if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream &&
+      !window.navigator.standalone && installButton) {
+    installButton.hidden = false;
+  }
+}
+
+function registerPhotoGallery(items, metadata = {}) {
+  const usableItems = (items || []).filter((item) => item?.url);
+  if (!usableItems.length) return "";
+  const key = `gallery-${++state.photoGallerySequence}`;
+  state.photoGalleries.set(key, {
+    items: usableItems,
+    metadata,
+  });
+  return `<button type="button" class="button button-soft photo-gallery-button" data-open-photo-gallery="${key}">Ver fotos (${usableItems.length})</button>`;
+}
+
+function openPhotoGallery(key, startIndex = 0) {
+  const gallery = state.photoGalleries.get(key);
+  const modal = $("photoGalleryModal");
+  if (!gallery || !modal) return;
+  state.photoGalleryItems = gallery.items;
+  state.photoGalleryMeta = gallery.metadata;
+  state.photoGalleryIndex = Math.max(0, Math.min(startIndex, gallery.items.length - 1));
+  renderPhotoGalleryImage();
+  modal.showModal();
+}
+
+function renderPhotoGalleryImage() {
+  const item = state.photoGalleryItems[state.photoGalleryIndex];
+  if (!item) return;
+  const image = $("photoGalleryImage");
+  const spinner = $("photoGallerySpinner");
+  const error = $("photoGalleryError");
+  image.hidden = true;
+  error.hidden = true;
+  spinner.hidden = false;
+  image.onload = () => {
+    spinner.hidden = true;
+    image.hidden = false;
+  };
+  image.onerror = () => {
+    spinner.hidden = true;
+    error.hidden = false;
+  };
+  image.src = item.url;
+  image.alt = item.alt || "Evidencia fotográfica";
+  $("photoGalleryTitle").textContent = item.title || "Evidencia fotográfica";
+  const meta = state.photoGalleryMeta || {};
+  $("photoGalleryMeta").textContent = [
+    meta.store,
+    meta.date,
+    meta.reference,
+  ].filter(Boolean).join(" · ") || item.filename || "";
+  $("photoGalleryCounter").textContent = `${state.photoGalleryIndex + 1} de ${state.photoGalleryItems.length}`;
+  $("photoGalleryPrevious").disabled = state.photoGalleryItems.length < 2;
+  $("photoGalleryNext").disabled = state.photoGalleryItems.length < 2;
+  const filename = item.filename || `evidencia_${safeFilename(meta.reference || "registro")}_${safeFilename(meta.date || todayISO())}.jpg`;
+  $("photoGalleryDownload").setAttribute("download", filename);
+  $("photoGalleryDownload").href = item.url;
+}
+
+function safeFilename(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 60) || "registro";
+}
+
+function bindPhotoGallery() {
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-open-photo-gallery]");
+    if (button) openPhotoGallery(button.dataset.openPhotoGallery);
+  });
+  $("photoGalleryClose")?.addEventListener("click", () => $("photoGalleryModal").close());
+  $("photoGalleryPrevious")?.addEventListener("click", () => {
+    state.photoGalleryIndex = (state.photoGalleryIndex - 1 + state.photoGalleryItems.length) % state.photoGalleryItems.length;
+    renderPhotoGalleryImage();
+  });
+  $("photoGalleryNext")?.addEventListener("click", () => {
+    state.photoGalleryIndex = (state.photoGalleryIndex + 1) % state.photoGalleryItems.length;
+    renderPhotoGalleryImage();
+  });
+  $("photoGalleryDownload")?.addEventListener("click", async (event) => {
+    const item = state.photoGalleryItems[state.photoGalleryIndex];
+    if (!item?.url) return;
+    event.preventDefault();
+    try {
+      const response = await fetch(item.url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blobUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = $("photoGalleryDownload").download;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
+    } catch (error) {
+      console.warn("Descarga directa de evidencia falló; se abre la foto en otra pestaña.", error);
+      window.open(item.url, "_blank", "noopener,noreferrer");
+      showToast("No se pudo descargar automáticamente. Se abrió la foto para guardarla manualmente.");
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!$("photoGalleryModal")?.open) return;
+    if (event.key === "ArrowRight") $("photoGalleryNext")?.click();
+    if (event.key === "ArrowLeft") $("photoGalleryPrevious")?.click();
+  });
 }
 
 function playNotificationAlarm() {
@@ -214,9 +374,19 @@ function playNotificationAlarm() {
   }
 }
 
-function showSystemNotification(title, body) {
+async function showSystemNotification(title, body) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
+    if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+      const registration = await navigator.serviceWorker.ready;
+      await registration.showNotification(title, {
+        body,
+        tag: "rio-gestion-notification",
+        icon: "./pwa/icon-192.svg",
+        data: { url: "./" },
+      });
+      return;
+    }
     new Notification(title, { body, tag: "rio-gestion-notification" });
   } catch (error) {
     console.warn("No se pudo mostrar la notificación del sistema:", error);
@@ -594,13 +764,15 @@ function switchPage(pageId, templateCode = "") {
   const pageRoles = {
     "panel-coordinador": ["admin", "coordinator"],
     planificacion: ["admin", "coordinator"],
-    "visitas-cecom": ["cecom"],
-    notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator"],
+    "visitas-cecom": ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"],
+    "visitas-imprevistas": ["admin", "cecom", "coordinator", "supervisor", "gerente", "manager", "national_manager", "gerente_nacional"],
+    notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
   };
   const allowedRoles = pageRoles[pageId];
   if ((role === "inspector" && pageId !== "recepcion") ||
+      (role === "cecom_operator" && !["recepcion", "rondas"].includes(pageId)) ||
       (allowedRoles && !allowedRoles.includes(role))) {
-    pageId = role === "inspector" ? "recepcion" : "dashboard";
+    pageId = role === "inspector" || role === "cecom_operator" ? "recepcion" : "dashboard";
     templateCode = "";
   }
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
@@ -648,6 +820,7 @@ function switchPage(pageId, templateCode = "") {
   if (pageId === "panel-coordinador") window.loadCoordinatorVisitPanel?.();
   if (pageId === "planificacion") window.loadVisitPlanning?.();
   if (pageId === "visitas-cecom") window.loadCecomVisitValidation?.();
+  if (pageId === "visitas-imprevistas") window.loadAdHocVisits?.();
 }
 
 function setReceptionTab(tabName) {
@@ -727,12 +900,18 @@ function renderReceptionModule() {
       const invoiceCell = row.stage === "dock" && !readOnly
         ? `<input class="reception-inline-input" data-reception-invoice="${escapeReceptionHtml(row.id)}" value="${escapeReceptionHtml(row.invoice_number || "")}" maxlength="100" aria-label="Factura de ${escapeReceptionHtml(row.unit)}">`
         : escapeReceptionHtml(row.invoice_number || "—");
-      const photoLinks = (row.photo_paths || []).map((path, index) => {
-        const signedUrl = state.receptionPhotoUrls.get(path);
-        return signedUrl
-          ? `<a href="${escapeReceptionHtml(signedUrl)}" target="_blank" rel="noopener noreferrer">Foto ${index + 1}</a>`
-          : "";
-      }).filter(Boolean).join(" · ") || "—";
+      const photoLinks = registerPhotoGallery(
+        (row.photo_paths || []).map((path, index) => ({
+          url: state.receptionPhotoUrls.get(path),
+          filename: `evidencia_${safeFilename(row.invoice_number || row.unit)}_${safeFilename(row.created_at)}_${index + 1}.jpg`,
+          alt: `${row.provider} · ${row.unit}`,
+        })),
+        {
+          store: store?.name || "Tienda",
+          date: formatDateTime(row.created_at),
+          reference: row.invoice_number || row.unit,
+        }
+      ) || "—";
       return `<tr>
         <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
         <td>${escapeReceptionHtml(store?.name || "—")}</td>
@@ -751,12 +930,18 @@ function renderReceptionModule() {
   if (historyTable) {
     historyTable.innerHTML = [...rows].reverse().map((row) => {
       const store = storeById.get(String(row.store_id));
-      const photoLinks = (row.photo_paths || []).map((path, index) => {
-        const signedUrl = state.receptionPhotoUrls.get(path);
-        return signedUrl
-          ? `<a href="${escapeReceptionHtml(signedUrl)}" target="_blank" rel="noopener noreferrer">Foto ${index + 1}</a>`
-          : "";
-      }).filter(Boolean).join(" · ") || "—";
+      const photoLinks = registerPhotoGallery(
+        (row.photo_paths || []).map((path, index) => ({
+          url: state.receptionPhotoUrls.get(path),
+          filename: `evidencia_${safeFilename(row.invoice_number || row.unit)}_${safeFilename(row.created_at)}_${index + 1}.jpg`,
+          alt: `${row.provider} · ${row.unit}`,
+        })),
+        {
+          store: store?.name || "Tienda",
+          date: formatDateTime(row.created_at),
+          reference: row.invoice_number || row.unit,
+        }
+      ) || "—";
       return `<tr>
         <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
         <td>${escapeReceptionHtml(store?.name || "—")}</td>
@@ -1095,17 +1280,27 @@ function applyRolePermissions() {
   const roleOnlyPages = {
     "panel-coordinador": ["admin", "coordinator"],
     planificacion: ["admin", "coordinator"],
-    "visitas-cecom": ["cecom"],
-    notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator"],
+    "visitas-cecom": ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"],
+    "visitas-imprevistas": ["admin", "cecom", "coordinator", "supervisor", "gerente", "manager", "national_manager", "gerente_nacional"],
+    notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
   };
   document.querySelectorAll(".nav-link[data-nav-group]").forEach((link) => {
     const allowed = roleOnlyPages[link.dataset.page];
-    if (allowed && !allowed.includes(role)) link.style.display = "none";
+    if (allowed) link.style.display = allowed.includes(role) ? "" : "none";
   });
   const supervisorAlert = $("visitSupervisorAlert");
   if (supervisorAlert && role !== "supervisor") supervisorAlert.hidden = true;
   if (role === "inspector") {
     const allowedPages = ["recepcion"];
+    document.querySelectorAll(".nav-link").forEach((el) => {
+      el.style.display = allowedPages.includes(el.dataset.page) ? "" : "none";
+    });
+    document.querySelectorAll(".sidebar-group-label").forEach((el) => {
+      el.style.display = "none";
+    });
+  }
+  if (role === "cecom_operator") {
+    const allowedPages = ["recepcion", "rondas"];
     document.querySelectorAll(".nav-link").forEach((el) => {
       el.style.display = allowedPages.includes(el.dataset.page) ? "" : "none";
     });
@@ -1489,7 +1684,7 @@ async function loadHistoryModule() {
           "visual_usd, visual_bs, opening_observation, visual_observation, received_by_name, " +
           "visual_by_name, status, created_at",
         orderColumn: "created_at",
-        module: "Arqueos y Pago Móvil",
+        module: "Arqueos de Caja",
         recordedBy: (record) => [
           record.received_by_name,
           record.visual_by_name ? `Visual: ${record.visual_by_name}` : "",
@@ -1728,17 +1923,20 @@ function renderRondaRows(rows, signedUrls) {
       row.append(cell);
     });
     const photosCell = document.createElement("td");
-    (record.photo_paths || []).forEach((path, index) => {
-      const signedUrl = signedUrls.get(path);
-      if (!signedUrl) return;
-      const link = document.createElement("a");
-      link.href = signedUrl;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = `Foto ${index + 1}`;
-      photosCell.append(link, document.createTextNode(" "));
-    });
-    if (!photosCell.childNodes.length) photosCell.textContent = "Sin fotos disponibles";
+    const galleryButton = registerPhotoGallery(
+      (record.photo_paths || []).map((path, index) => ({
+        url: signedUrls.get(path),
+        alt: `Ronda perimetral ${index + 1}`,
+        filename: `evidencia_ronda_${safeFilename(store?.name || "tienda")}_${safeFilename(record.created_at)}_${index + 1}.jpg`,
+      })),
+      {
+        store: store?.name || `Tienda ${record.store_id}`,
+        date: formatCashDate(record.created_at),
+        reference: record.condition === "con_novedad" ? "Con novedad" : "Ronda",
+      }
+    );
+    if (galleryButton) photosCell.innerHTML = galleryButton;
+    else photosCell.textContent = "Sin fotos disponibles";
     row.append(photosCell);
     tbody.append(row);
   });
@@ -2303,9 +2501,11 @@ function cashStatusLabel(status) {
 }
 
 function arqueoStatusLabel(record) {
+  if (["Cuadre exacto", "Sobrante", "Faltante"].includes(record.result_status)) return record.result_status;
   if (record.status !== "with_difference") return cashStatusLabel(record.status);
   const usdDifference = Math.round((Number(record.visual_usd || 0) - Number(record.received_usd || 0)) * 100) / 100;
   const bsDifference = Math.round((Number(record.visual_bs || 0) - Number(record.received_bs || 0)) * 100) / 100;
+  if (usdDifference === 0 && bsDifference === 0) return "Cuadre exacto";
   return usdDifference < 0 || bsDifference < 0 ? "Faltante" : "Sobrante";
 }
 
@@ -2507,11 +2707,29 @@ function updateArqueoVisualSummary() {
   const visualBs = Number($("arqCloseBs")?.value);
   const diffUsd = Math.round((visualUsd - Number(record.received_usd)) * 100) / 100;
   const diffBs = Math.round((visualBs - Number(record.received_bs)) * 100) / 100;
-  const hasDifference = diffUsd !== 0 || diffBs !== 0;
-  const differenceStatus = diffUsd < 0 || diffBs < 0 ? "FALTANTE" : "SOBRANTE";
+  const rate = Number(state.bcvRate || record.received_exchange_rate || 0);
+  const receivedTotalUsd = Number(record.received_usd || 0) +
+    Number(record.received_usd_calculated ?? (rate > 0 ? Number(record.received_bs || 0) / rate : 0));
+  const visualTotalUsd = visualUsd +
+    (rate > 0 ? Number((visualBs / rate).toFixed(2)) : 0);
+  const totalDifference = rate > 0
+    ? Math.round((visualTotalUsd - receivedTotalUsd) * 100) / 100
+    : diffUsd;
+  const currencyDifferenceWithoutRate = rate <= 0 && diffBs !== 0;
+  const hasDifference = Math.abs(totalDifference) >= 0.01 || currencyDifferenceWithoutRate;
+  const differenceStatus = !hasDifference && !currencyDifferenceWithoutRate
+    ? "Cuadre exacto"
+    : totalDifference < 0 || diffBs < 0 ? "Faltante" : "Sobrante";
+  if ($("arqResultStatus")) {
+    $("arqResultStatus").value = differenceStatus;
+    $("arqResultStatus").dataset.calculatedStatus = differenceStatus;
+  }
   if (preview) {
     preview.textContent =
       `Diferencia: ${formatCashDifference(diffUsd, "$")} / ${formatCashDifference(diffBs, "Bs")}` +
+      (rate > 0
+        ? ` · Total equivalente: ${formatCashDifference(totalDifference, "$")}`
+        : " · Falta una tasa BCV para comparar el total") +
       (hasDifference ? ` · Estatus: ${differenceStatus}.` : " · Los montos coinciden.");
     preview.style.color = hasDifference ? "#b42318" : "#176b66";
   }
@@ -2549,6 +2767,25 @@ function updateValijaDeliverySummary() {
   }
 }
 
+function updateArqueoUsdPreviews() {
+  const rate = Number(state.bcvRate || 0);
+  const receivedBs = Number($("arqInitBs")?.value || 0);
+  const visualBs = Number($("arqCloseBs")?.value || 0);
+  const receivedUsd = rate > 0 ? Math.round((receivedBs / rate) * 100) / 100 : null;
+  const visualUsd = rate > 0 ? Math.round((visualBs / rate) * 100) / 100 : null;
+  if ($("arqReceivedUsdPreview")) {
+    $("arqReceivedUsdPreview").textContent = receivedUsd === null
+      ? "Equivalente: ingresa o espera la tasa BCV"
+      : `Equivalente: $${receivedUsd.toFixed(2)} USD`;
+  }
+  if ($("arqVisualUsdPreview")) {
+    $("arqVisualUsdPreview").textContent = visualUsd === null
+      ? "Equivalente: ingresa o espera la tasa BCV"
+      : `Equivalente: $${visualUsd.toFixed(2)} USD`;
+  }
+  updateArqueoVisualSummary();
+}
+
 window.refreshArqueosModule = async () => {
   const storeIds = state.visibleStores.map((store) => store.id);
   if (!storeIds.length) {
@@ -2564,7 +2801,8 @@ window.refreshArqueosModule = async () => {
 
   try {
     let fields =
-      "id, store_id, arqueo_number, invoice_number, payment_reference, received_usd, received_bs, " +
+      "id, store_id, arqueo_number, invoice_number, payment_reference, received_usd, received_bs, result_status, " +
+      "received_exchange_rate, visual_exchange_rate, received_usd_calculated, visual_usd_calculated, " +
       "opening_observation, visual_usd, visual_bs, visual_observation, received_by, " +
       "received_by_name, visual_by, visual_by_name, status, created_at, visual_at";
     let [pending, history] = await Promise.all([
@@ -2799,6 +3037,7 @@ function populateSelects() {
     "newStore",
     "storeOperationStore",
     "receptionEntryStore",
+    "adhocVisitStore",
   ].forEach((id) => {
     const el = $(id);
     if (el) el.innerHTML = storeOptionsReq;
@@ -2846,7 +3085,10 @@ function populateSelects() {
   }
   const editRole = $("editUserRole");
   if (editRole) {
-    editRole.innerHTML = ["cecom", "coordinator", "supervisor", "operator", "inspector"]
+    editRole.innerHTML = [
+      "cecom", "cecom_operator", "coordinator", "supervisor", "operator", "inspector",
+      "gerente", "gerente_nacional", "manager", "national_manager",
+    ]
       .map((role) => `<option value="${role}">${ROLE_LABELS[role]}</option>`)
       .join("");
   }
@@ -2885,8 +3127,8 @@ function updateNewUserLocationFields() {
   const storeSelect = $("newStore");
   if (!regionField || !storeField || !regionSelect || !storeSelect) return;
 
-  const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
-  const needsStore = ["supervisor", "operator", "inspector"].includes(role);
+  const needsRegion = ["coordinator", "supervisor", "operator", "inspector", "cecom_operator"].includes(role);
+  const needsStore = ["supervisor", "operator", "inspector", "cecom_operator"].includes(role);
   regionField.style.display = needsRegion ? "" : "none";
   storeField.style.display = needsStore ? "" : "none";
   regionSelect.required = needsRegion;
@@ -2912,8 +3154,8 @@ function setEditUserLocationOptions(user = null) {
 
   const previousRegionId = regionSelect.value;
   const previousStoreId = storeSelect.value;
-  const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
-  const needsStore = ["supervisor", "operator", "inspector"].includes(role);
+  const needsRegion = ["coordinator", "supervisor", "operator", "inspector", "cecom_operator"].includes(role);
+  const needsStore = ["supervisor", "operator", "inspector", "cecom_operator"].includes(role);
   regionField.style.display = needsRegion ? "" : "none";
   storeField.style.display = needsStore ? "" : "none";
 
@@ -2941,6 +3183,7 @@ function populateEditUserForm(userId = "") {
 
   select.value = user.id;
   $("editUserFullName").value = user.full_name || "";
+  $("editUserPhoneNumber").value = user.phone_number || "";
   $("editUserColor").value = user.ui_color || "";
   $("editUserRole").value = user.role;
   $("editUserActive").value = String(Boolean(user.active));
@@ -3205,7 +3448,7 @@ function renderScheduleStaffTargets(stores, staffRows, editable) {
   }
 
   if (!stores.length) {
-    setEmptyTableRow(tbody, "No hay tiendas en los filtros seleccionados.", 5);
+    setEmptyTableRow(tbody, "No hay tiendas en los filtros seleccionados.", 8);
     return;
   }
 
@@ -3219,6 +3462,26 @@ function renderScheduleStaffTargets(stores, staffRows, editable) {
     const storeCell = document.createElement("td");
     storeCell.textContent = store.name;
     row.append(storeCell);
+
+    ["inspector_target", "supervisor_target", "operator_target"].forEach((field) => {
+      const cell = document.createElement("td");
+      if (editable) {
+        const input = document.createElement("input");
+        input.className = "sched-target-input";
+        input.type = "number";
+        input.min = "0";
+        input.max = "500";
+        input.step = "1";
+        input.value = String(Number(store[field] || 0));
+        input.setAttribute("aria-label", `${field.replace("_target", "")} requeridos en ${store.name}`);
+        input.dataset.roleTargetStore = String(store.id);
+        input.dataset.roleTargetField = field;
+        cell.append(input);
+      } else {
+        cell.textContent = formatNum(Number(store[field] || 0));
+      }
+      row.append(cell);
+    });
 
     const targetCell = document.createElement("td");
     if (editable) {
@@ -3287,24 +3550,273 @@ function renderScheduleStaffTargets(stores, staffRows, editable) {
       }
     });
   });
+
+  tbody.querySelectorAll("[data-role-target-store]").forEach((input) => {
+    input.addEventListener("change", async () => {
+      const storeId = Number(input.dataset.roleTargetStore);
+      const field = input.dataset.roleTargetField;
+      const target = Number(input.value);
+      if (!["inspector_target", "supervisor_target", "operator_target"].includes(field) ||
+          !Number.isInteger(target) || target < 0 || target > 500) {
+        showToast("La meta por rol debe ser un entero entre 0 y 500.");
+        input.value = String(Number(state.visibleStores.find((store) => Number(store.id) === storeId)?.[field] || 0));
+        return;
+      }
+      const store = state.visibleStores.find((item) => Number(item.id) === storeId);
+      if (!store) return showToast("La tienda ya no está disponible en tu alcance.");
+      const targets = {
+        inspector_target: Number(store.inspector_target || 0),
+        supervisor_target: Number(store.supervisor_target || 0),
+        operator_target: Number(store.operator_target || 0),
+        [field]: target,
+      };
+      input.disabled = true;
+      try {
+        const { error } = await sb.rpc("set_store_role_targets", {
+          p_store_id: storeId,
+          p_inspector_target: targets.inspector_target,
+          p_supervisor_target: targets.supervisor_target,
+          p_operator_target: targets.operator_target,
+        });
+        if (error) throw error;
+        Object.assign(store, targets);
+        showToast("Meta por rol actualizada.");
+        renderScheduleTable();
+      } catch (error) {
+        console.error("Error guardando meta por rol:", error);
+        showToast(`No se pudo guardar la meta: ${error.message || error}`);
+        input.disabled = false;
+      }
+    });
+  });
+}
+
+function renderScheduleAttendance() {
+  const tbody = $("attendanceTable");
+  if (!tbody) return;
+  const storeIds = new Set(getFilteredScheduleStores().map((store) => Number(store.id)));
+  const staff = state.scheduleStaff.filter((person) =>
+    person.active && storeIds.has(Number(person.store_id))
+  );
+  const attendanceByStaff = new Map(
+    state.scheduleAttendance.map((record) => [Number(record.staff_id), record])
+  );
+  const assignmentsByStaff = new Map(
+    state.scheduleAssignments.map((record) => [Number(record.staff_id), record])
+  );
+  const positions = new Map(state.schedulePositions.map((position) => [
+    Number(position.id), position.name,
+  ]));
+  const shifts = new Map(state.scheduleShifts.map((shift) => [
+    Number(shift.id), shift.name,
+  ]));
+  const stores = new Map(state.stores.map((store) => [
+    Number(store.id), store.name,
+  ]));
+  const statusOptions = ["Asiste", "No asiste", "Llegada tarde", "Día libre"];
+  const editable = canEditSchedule();
+  tbody.innerHTML = staff.length ? staff.map((person) => {
+    const attendance = attendanceByStaff.get(Number(person.id));
+    const assignment = assignmentsByStaff.get(Number(person.id));
+    const defaultStatus = assignment?.is_day_off ? "Día libre" : "";
+    const plannedShift = assignment?.is_day_off
+      ? "Día libre"
+      : shifts.get(Number(assignment?.shift_id)) || "Sin turno";
+    return `<tr data-attendance-staff="${esc(person.id)}">
+      <td>${esc(person.full_name)}</td><td>${esc(stores.get(Number(person.store_id)) || "—")}</td>
+      <td>${esc(positions.get(Number(person.position_id)) || "—")}</td><td>${esc(plannedShift)}</td>
+      <td><select class="attendance-select" data-attendance-status required ${editable ? "" : "disabled"}>
+        <option value="">Selecciona</option>${statusOptions.map((status) =>
+          `<option value="${status}" ${((attendance?.status || defaultStatus) === status) ? "selected" : ""}>${status}</option>`
+        ).join("")}
+      </select></td>
+      <td><input class="attendance-reason" data-attendance-reason type="text" maxlength="250"
+        value="${esc(attendance?.reason || "")}" aria-label="Motivo breve" ${editable ? "" : "disabled"}></td>
+      <td><button class="button button-soft" type="button" data-save-attendance ${editable ? "" : "disabled"}>Guardar</button></td>
+    </tr>`;
+  }).join("") : '<tr><td colspan="7">No hay personal activo en el alcance seleccionado.</td></tr>';
+
+  const roles = [
+    { key: "inspector", title: "Inspectores", target: "inspector_target" },
+    { key: "supervisor", title: "Supervisores", target: "supervisor_target" },
+    { key: "operator", title: "Operadores", target: "operator_target" },
+  ];
+  const metrics = $("roleHeadcountMetrics");
+  if (metrics) {
+    metrics.innerHTML = roles.map(({ key, title, target }) => {
+      const members = staff.filter((person) => {
+        const roleName = (positions.get(Number(person.position_id)) || "").toLowerCase();
+        return key === "operator"
+          ? /operador|operator|cecom/.test(roleName)
+          : roleName.includes(key === "inspector" ? "inspector" : "supervisor");
+      });
+      const present = members.filter((person) =>
+        ["Asiste", "Llegada tarde"].includes(attendanceByStaff.get(Number(person.id))?.status)
+      ).length;
+      const required = getFilteredScheduleStores().reduce(
+        (sum, store) => sum + Math.max(0, Number(store[target] || 0)), 0
+      );
+      const targetText = required > 0 ? `${present} / ${required}` : `${present} / Sin meta`;
+      const missing = required > 0 ? Math.max(0, required - present) : "—";
+      return `<article class="metric-card"><div class="metric-top"><span class="metric-label">${title.toUpperCase()}</span></div>
+        <strong class="metric-value">${targetText}</strong><small>Presentes / requeridos · faltan ${missing}</small></article>`;
+    }).join("");
+  }
+
+  const availabilityPanel = $("shiftAvailabilityPanel");
+  if (!availabilityPanel) return;
+  const nationalRoles = ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"];
+  availabilityPanel.style.display = nationalRoles.includes(state.profile?.role) ? "" : "none";
+  if (availabilityPanel.style.display === "none") return;
+  const shiftRows = $("shiftAvailabilityTable");
+  if (!shiftRows) return;
+  const assigned = state.scheduleAssignments.filter((assignment) =>
+    !assignment.is_day_off && storeIds.has(Number(
+      state.scheduleStaff.find((person) => Number(person.id) === Number(assignment.staff_id))?.store_id
+    ))
+  );
+  const presentIds = new Set(state.scheduleAttendance
+    .filter((record) => ["Asiste", "Llegada tarde"].includes(record.status))
+    .map((record) => Number(record.staff_id)));
+  const shiftNames = new Map(state.scheduleShifts.map((shift) => [
+    Number(shift.id), shift.name,
+  ]));
+  const shiftsToShow = state.scheduleShifts.length
+    ? state.scheduleShifts
+    : [{ id: -1, name: "Sin turno configurado" }];
+  shiftRows.innerHTML = shiftsToShow.map((shift) => {
+    const forShift = assigned.filter((assignment) =>
+      Number(assignment.shift_id) === Number(shift.id)
+    );
+    const countRole = (pattern) => {
+      const members = forShift.filter((assignment) => {
+        const person = state.scheduleStaff.find((item) => Number(item.id) === Number(assignment.staff_id));
+        return pattern.test((positions.get(Number(person?.position_id)) || "").toLowerCase());
+      });
+      const present = members.filter((assignment) => presentIds.has(Number(assignment.staff_id))).length;
+      return `${present} presentes / ${members.length} programados`;
+    };
+    return `<tr><td>${esc(shiftNames.get(Number(shift.id)) || shift.name)}</td>
+      <td>${countRole(/supervisor/)}</td><td>${countRole(/operador|operator|cecom/)}</td></tr>`;
+  }).join("");
 }
 
 async function loadScheduleModule() {
   const dateVal = $("scheduleViewDate")?.value || todayISO();
-  const [{ data: pos }, { data: shifts }, { data: staff }, { data: assigns }] = await Promise.all([
+  const [positionsResult, shiftsResult, staffResult, assignmentsResult, attendanceResult] = await Promise.all([
     sb.from("schedule_positions").select("*").eq("active", true).order("name"),
     sb.from("schedule_shifts").select("*").eq("active", true).order("id"),
     sb.from("schedule_staff").select("*").order("full_name"),
     sb.from("schedule_assignments").select("*").eq("work_date", dateVal),
+    sb.from("schedule_attendance").select("staff_id,store_id,status,reason").eq("work_date", dateVal),
   ]);
 
-  state.schedulePositions = pos || [];
-  state.scheduleShifts = shifts || [];
-  state.scheduleStaff = staff || [];
-  state.scheduleAssignments = assigns || [];
+  const error = [positionsResult, shiftsResult, staffResult, assignmentsResult, attendanceResult]
+    .find((result) => result.error)?.error;
+  if (error) {
+    const attendance = $("attendanceTable");
+    if (attendance) attendance.innerHTML = `<tr><td colspan="7">No se pudo cargar horarios y asistencia: ${esc(error.message)}</td></tr>`;
+    showToast(`Error cargando horarios y asistencia: ${error.message}`);
+    return;
+  }
+  state.schedulePositions = positionsResult.data || [];
+  state.scheduleShifts = shiftsResult.data || [];
+  state.scheduleStaff = staffResult.data || [];
+  state.scheduleAssignments = assignmentsResult.data || [];
+  state.scheduleAttendance = attendanceResult.data || [];
 
   populateScheduleDropdowns();
   renderScheduleTable();
+  renderScheduleAttendance();
+  if (!state.scheduleAttendanceChannel) {
+    state.scheduleAttendanceChannel = sb
+      .channel(`schedule-live-${state.profile?.id || "session"}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "schedule_attendance" }, () => {
+        if ($("page-horarios")?.classList.contains("active")) loadScheduleModule();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "schedule_assignments" }, () => {
+        if ($("page-horarios")?.classList.contains("active")) loadScheduleModule();
+      })
+      .subscribe();
+  }
+}
+
+async function saveScheduleAttendance(button) {
+  const row = button.closest("[data-attendance-staff]");
+  if (!row) return;
+  const status = row.querySelector("[data-attendance-status]")?.value;
+  const reason = row.querySelector("[data-attendance-reason]")?.value.trim() || "";
+  if (!["Asiste", "No asiste", "Llegada tarde", "Día libre"].includes(status)) {
+    return showToast("Selecciona un estado de asistencia válido.");
+  }
+  button.disabled = true;
+  const { error } = await sb.rpc("mark_schedule_attendance", {
+    p_staff_id: Number(row.dataset.attendanceStaff),
+    p_work_date: $("scheduleViewDate")?.value || todayISO(),
+    p_status: status,
+    p_reason: reason,
+  });
+  button.disabled = false;
+  if (error) return showToast(`No se pudo guardar la asistencia: ${error.message}`);
+  showToast("Asistencia guardada.");
+  await loadScheduleModule();
+}
+
+function formatVisitDuration(enteredAt, exitedAt) {
+  const start = new Date(enteredAt).getTime();
+  const end = exitedAt ? new Date(exitedAt).getTime() : Date.now();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "—";
+  const minutes = Math.floor((end - start) / 60_000);
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+async function loadAdHocVisits() {
+  const tbody = $("adhocVisitsTable");
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="7">Cargando visitas…</td></tr>';
+  const { data, error } = await sb
+    .from("ad_hoc_store_visits")
+    .select("id,store_id,visitor_type,visitor_name,reason,entered_at,exited_at,store:stores(name)")
+    .order("entered_at", { ascending: false })
+    .limit(250);
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="7">No se pudieron cargar las visitas: ${esc(error.message)}</td></tr>`;
+    $("adhocVisitsMeta").textContent = "Aplica la migración pilot-comprehensive-updates.sql.";
+    return;
+  }
+  $("adhocVisitsMeta").textContent = `${data.length} visita(s) registradas.`;
+  if (!state.adHocDurationTimer) {
+    state.adHocDurationTimer = setInterval(() => {
+      if (!$("page-visitas-imprevistas")?.classList.contains("active")) return;
+      document.querySelectorAll("[data-adhoc-duration]").forEach((duration) => {
+        duration.textContent = formatVisitDuration(duration.dataset.adhocDuration, null);
+      });
+    }, 60_000);
+  }
+  tbody.innerHTML = data.length ? data.map((visit) => {
+    const entered = new Date(visit.entered_at);
+    const exited = visit.exited_at ? new Date(visit.exited_at) : null;
+    const open = !exited;
+    return `<tr><td>${visit.visitor_type === "director" ? "Directivo" : "Coordinador"}</td>
+      <td>${esc(visit.visitor_name)}</td><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td>
+      <td>${esc(visit.reason)}</td><td>${entered.toLocaleString("es-VE")}</td>
+      <td>${exited ? `${exited.toLocaleString("es-VE")} · ${formatVisitDuration(visit.entered_at, visit.exited_at)}` : `En tienda · <span data-adhoc-duration="${esc(visit.entered_at)}">${formatVisitDuration(visit.entered_at, null)}</span>`}</td>
+      <td>${open ? `<button class="button button-soft" type="button" data-close-adhoc="${esc(visit.id)}">Registrar salida</button>` : "Cerrada"}</td></tr>`;
+  }).join("") : '<tr><td colspan="7">No hay visitas imprevistas registradas.</td></tr>';
+}
+window.loadAdHocVisits = loadAdHocVisits;
+
+async function closeAdHocVisit(button) {
+  const id = Number(button.dataset.closeAdhoc);
+  if (!id) return;
+  button.disabled = true;
+  const { error } = await sb.rpc("close_ad_hoc_visit", { p_visit_id: id });
+  if (error) {
+    button.disabled = false;
+    return showToast(`No se pudo registrar la salida: ${error.message}`);
+  }
+  showToast("Salida registrada.");
+  await loadAdHocVisits();
 }
 
 function getSelectedFuelStore() {
@@ -3396,7 +3908,7 @@ async function loadUsers() {
   if (!["admin", "coordinator", "supervisor"].includes(state.profile.role)) return;
   const { data, error } = await sb
     .from("profiles")
-    .select("id, username, full_name, role, region_id, store_id, active, ui_color")
+    .select("id, username, full_name, phone_number, role, region_id, store_id, active, ui_color")
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -3484,6 +3996,7 @@ async function loadUsers() {
       <tr>
         <td><strong>${u.username}</strong></td>
         <td>${u.full_name}</td>
+        <td>${esc(u.phone_number || "—")}</td>
         <td>${ROLE_LABELS[u.role] || u.role}</td>
         <td><span class="status-tag ${u.active ? "success" : ""}">${u.active ? "Activo" : "Bloqueado"}</span></td>
         <td>${state.profile.role === "admin"
@@ -4316,6 +4829,8 @@ async function bootstrapSession(session) {
 }
 
 function bindEvents() {
+  initializePwa();
+  bindPhotoGallery();
   const bindFormTabs = (attribute, panels, refreshFunction) => {
     const buttons = document.querySelectorAll(`[${attribute}]`);
     buttons.forEach((button) => {
@@ -4388,6 +4903,9 @@ function bindEvents() {
   ["arqCloseUsd", "arqCloseBs"].forEach((id) => {
     $(id)?.addEventListener("input", updateArqueoVisualSummary);
   });
+  $("arqResultStatus")?.addEventListener("change", updateArqueoVisualSummary);
+  ["arqInitBs", "arqCloseBs"].forEach((id) => $(id)?.addEventListener("input", updateArqueoUsdPreviews));
+  updateArqueoUsdPreviews();
   $("valPendingSelect")?.addEventListener("change", () => {
     const record = state.valijas.find(
       (item) => String(item.id) === String($("valPendingSelect").value)
@@ -4411,26 +4929,24 @@ function bindEvents() {
         !Number.isFinite(receivedBs) || receivedBs < 0) {
       return showToast("Selecciona una tienda e ingresa montos válidos.");
     }
+    if (receivedBs > 0 && !(state.bcvRate > 0)) {
+      return showToast("No se puede registrar un monto en bolívares sin una tasa BCV válida.");
+    }
 
     const button = $("arqueoRecepcionForm").querySelector('[type="submit"]');
     if (button) button.disabled = true;
     try {
-      const invoiceNumber = $("arqInvoiceNumber").value.trim() || null;
       let payload = {
         store_id: storeId,
         arqueo_number: $("arqNumero").value.trim(),
         payment_reference: $("arqRef").value.trim(),
         received_usd: receivedUsd,
         received_bs: receivedBs,
+        received_exchange_rate: state.bcvRate > 0 ? state.bcvRate : null,
+        received_usd_calculated: state.bcvRate > 0 ? Number((receivedBs / state.bcvRate).toFixed(2)) : null,
         opening_observation: $("arqObsOpen").value.trim() || null,
       };
-      let { error } = await sb.from("cash_arqueos").insert({
-        ...payload,
-        invoice_number: invoiceNumber,
-      });
-      if (error && /invoice_number|column/i.test(error.message || "")) {
-        ({ error } = await sb.from("cash_arqueos").insert(payload));
-      }
+      const { error } = await sb.from("cash_arqueos").insert(payload);
       if (error) throw error;
       $("arqueoRecepcionForm").reset();
       await window.refreshArqueosModule();
@@ -4451,6 +4967,15 @@ function bindEvents() {
         !Number.isFinite(visualBs) || visualBs < 0) {
       return showToast("Selecciona un arqueo pendiente e ingresa montos válidos.");
     }
+    const record = state.arqueos.find((item) => String(item.id) === String(id));
+    const rate = Number(state.bcvRate || record?.received_exchange_rate || 0);
+    if (visualBs > 0 && !(rate > 0)) {
+      return showToast("No se puede registrar un monto visual en bolívares sin una tasa BCV válida.");
+    }
+    updateArqueoVisualSummary();
+    if ($("arqResultStatus").value !== $("arqResultStatus").dataset.calculatedStatus) {
+      return showToast("El estatus debe coincidir con la diferencia calculada.");
+    }
 
     const button = $("arqueoVisualForm").querySelector('[type="submit"]');
     if (button) button.disabled = true;
@@ -4460,11 +4985,15 @@ function bindEvents() {
         .update({
           visual_usd: visualUsd,
           visual_bs: visualBs,
+          visual_exchange_rate: rate > 0 ? rate : null,
+          visual_usd_calculated: rate > 0 ? Number((visualBs / rate).toFixed(2)) : null,
+          invoice_number: $("arqInvoiceNumber").value.trim() || null,
+          result_status: $("arqResultStatus").value,
           visual_observation: $("arqObsClose").value.trim() || null,
         })
         .eq("id", Number(id))
         .eq("status", "pending_visual")
-        .select("id, status")
+        .select("id, status, result_status")
         .maybeSingle();
       if (error) throw error;
       if (!data) {
@@ -4475,6 +5004,7 @@ function bindEvents() {
       const differenceStatus = arqueoStatusLabel({
         ...sourceRecord,
         status: data.status,
+        result_status: data.result_status,
         visual_usd: visualUsd,
         visual_bs: visualBs,
       });
@@ -4766,9 +5296,10 @@ function bindEvents() {
       action: "create",
       username: $("newUsername").value.trim(),
       full_name: $("newFullName").value.trim(),
+      phone_number: $("newPhoneNumber").value.trim() || null,
       password: $("newPassword").value,
       role: $("newRole").value,
-      region_id: $("newRegion").value || null,
+      region_id: $("newRegion").value ? Number($("newRegion").value) : null,
       store_id: $("newStore").value ? Number($("newStore").value) : null,
     };
 
@@ -4796,7 +5327,9 @@ function bindEvents() {
     const role = $("editUserRole").value;
     const needsRegion = ["coordinator", "supervisor", "operator", "inspector"].includes(role);
     const needsStore = ["supervisor", "operator", "inspector"].includes(role);
-    const region_id = needsRegion ? $("editUserRegion").value || null : null;
+    const region_id = needsRegion && $("editUserRegion").value
+      ? Number($("editUserRegion").value)
+      : null;
     const store_id = needsStore ? Number($("editUserStore").value || 0) : null;
     if (needsRegion && !region_id) return showToast("Selecciona la región de la cuenta.");
     if (needsStore && !store_id) return showToast("Selecciona la tienda de la cuenta.");
@@ -4818,6 +5351,7 @@ function bindEvents() {
         action: "update",
         target_user_id: $("editUserSelect").value,
         full_name: $("editUserFullName").value.trim(),
+        phone_number: $("editUserPhoneNumber").value.trim() || null,
         ui_color: $("editUserColor").value.trim() || null,
         role,
         region_id,
@@ -4892,6 +5426,37 @@ function bindEvents() {
 
   $("refreshScheduleBtn")?.addEventListener("click", loadScheduleModule);
   $("scheduleViewDate")?.addEventListener("change", loadScheduleModule);
+  $("attendanceTable")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-save-attendance]");
+    if (button) saveScheduleAttendance(button);
+  });
+  $("adhocVisitForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const storeId = Number($("adhocVisitStore").value);
+    const visitorName = $("adhocVisitorName").value.trim();
+    const reason = $("adhocVisitReason").value.trim();
+    if (!storeId || visitorName.length < 2 || reason.length < 2) {
+      return showToast("Completa visitante, tienda y motivo antes de registrar.");
+    }
+    const button = $("adhocVisitForm").querySelector('[type="submit"]');
+    button.disabled = true;
+    const { error } = await sb.rpc("register_ad_hoc_visit", {
+      p_store_id: storeId,
+      p_visitor_type: $("adhocVisitorType").value,
+      p_visitor_name: visitorName,
+      p_reason: reason,
+    });
+    button.disabled = false;
+    if (error) return showToast(`No se pudo registrar la llegada: ${error.message}`);
+    $("adhocVisitForm").reset();
+    showToast("Llegada registrada.");
+    await loadAdHocVisits();
+  });
+  $("adhocVisitsTable")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-close-adhoc]");
+    if (button) closeAdHocVisit(button);
+  });
+  $("adhocVisitsRefresh")?.addEventListener("click", loadAdHocVisits);
   $("dashboardApply")?.addEventListener("click", () => window.refreshDashboardIndicators());
   $("dashboardRegion")?.addEventListener("change", () => {
     populateStoreFilter("dashboardStore", "dashboardRegion");
@@ -5542,10 +6107,10 @@ function bindEvents() {
       setSummaryColumns(["Tienda", "Tramo 1", "Tramo 2", "Tramo 3", "Tramo 4", "Total"]);
       if (meta) meta.textContent = "Último conteo registrado por tienda.";
     } else if (tpl.code === "HUR-REG") {
-      setSummaryColumns(["Tienda", "Casos reportados", "Último caso"]);
+      setSummaryColumns(["Tienda", "Casos reportados", "Último caso", "Evidencia"]);
       if (meta) meta.textContent = "Casos de hurto registrados por tienda.";
     } else {
-      setSummaryColumns(["Tienda", "Consumos registrados", "Último consumo"]);
+      setSummaryColumns(["Tienda", "Consumos registrados", "Último consumo", "Evidencia"]);
       if (meta) meta.textContent = "Reportes de consumo registrados por tienda.";
     }
     if (!storesCache.length) {
@@ -5606,6 +6171,44 @@ function bindEvents() {
       current.count++;
       reportsByStore.set(storeId, current);
     });
+    if (["HUR-REG", "CON-REG"].includes(tpl.code)) {
+      const photoKey = tpl.code === "HUR-REG" ? "hur_fotos" : "con_fotos";
+      const latestRows = [...reportsByStore.values()];
+      const buckets = new Map();
+      latestRows.forEach((storeData) => {
+        const refs = storeData.latestAnswers?.[photoKey];
+        if (!Array.isArray(refs)) return;
+        refs.forEach((ref) => {
+          if (!ref?.bucket || !ref?.path) return;
+          if (!buckets.has(ref.bucket)) buckets.set(ref.bucket, new Set());
+          buckets.get(ref.bucket).add(ref.path);
+        });
+      });
+      const signedByRef = new Map();
+      await Promise.all([...buckets.entries()].map(async ([bucket, pathSet]) => {
+        const paths = [...pathSet];
+        const { data: signed, error: signedError } = await sb.storage.from(bucket).createSignedUrls(paths, 3600);
+        if (signedError) {
+          console.error(`No se pudieron firmar evidencias de ${tpl.code}:`, signedError);
+          return;
+        }
+        (signed || []).forEach((item) => {
+          if (item.path && item.signedUrl) signedByRef.set(`${bucket}:${item.path}`, item.signedUrl);
+        });
+      }));
+      latestRows.forEach((storeData) => {
+        const refs = storeData.latestAnswers?.[photoKey] || [];
+        storeData.galleryButton = registerPhotoGallery(refs.map((ref, index) => ({
+          url: signedByRef.get(`${ref.bucket}:${ref.path}`),
+          filename: `evidencia_${safeFilename(storeData.latestAnswers?.folio || tpl.code)}_${safeFilename(storeData.latest.submitted_at)}_${index + 1}.jpg`,
+          alt: `${tpl.name || tpl.code} · foto ${index + 1}`,
+        })), {
+          store: storeMap.get(Number(storeData.latest.store_id)) || `Tienda ${storeData.latest.store_id}`,
+          date: formatCashDate(storeData.latest.submitted_at),
+          reference: storeData.latestAnswers?.folio || tpl.code,
+        });
+      });
+    }
     const reportCount = submissions.length;
     const affectedStoreCount = reportsByStore.size;
     const lastDate = submissions[0]?.submitted_at
@@ -5685,6 +6288,9 @@ function bindEvents() {
           cell.textContent = value;
           row.append(cell);
         });
+        const evidenceCell = document.createElement("td");
+        evidenceCell.innerHTML = storeData.galleryButton || "—";
+        row.append(evidenceCell);
         tbody.append(row);
       });
       return;
@@ -5712,6 +6318,9 @@ function bindEvents() {
         cell.textContent = value;
         row.append(cell);
       });
+      const evidenceCell = document.createElement("td");
+      evidenceCell.innerHTML = storeData.galleryButton || "—";
+      row.append(evidenceCell);
       tbody.append(row);
     });
   }
@@ -6076,7 +6685,7 @@ sb.auth.onAuthStateChange((_event, session) => {
 
     const { data, error } = await query;
     if (error) {
-      tbody.innerHTML = `<tr><td colspan="7">Error: ${esc(error.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8">Error: ${esc(error.message)}</td></tr>`;
       if (meta) meta.textContent = "No se pudo consultar (¿migración new_modules.sql ejecutada?).";
       return;
     }
@@ -6267,10 +6876,13 @@ sb.auth.onAuthStateChange((_event, session) => {
       const supervisorCheckout = row.supervisor_checkout_confirmed_at
         ? new Date(row.supervisor_checkout_confirmed_at).toLocaleString("es-VE")
         : "Pendiente";
+      const coordinatorTime = row.coordinator_arrived_at
+        ? `Llegada ${new Date(row.coordinator_arrived_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })} · salida ${row.coordinator_departed_at ? new Date(row.coordinator_departed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" }) : "Pendiente"} · ${formatVisitDuration(row.coordinator_arrived_at, row.coordinator_departed_at)}`
+        : "Sin marca";
       return `<tr>
         <td>${esc(row.visit_date)}</td><td>${esc(row.store?.name || storeLabel(row.store_id))}</td>
         <td>${esc(row.coordinator_name || row.operator?.full_name || row.operator?.username || "—")}</td>
-        <td>${tasks}</td><td>${supervisor}</td><td>${cecomState}</td><td>${supervisorCheckout}</td>
+        <td>${tasks}</td><td>${supervisor}</td><td>${cecomState}</td><td>${coordinatorTime}</td><td>${supervisorCheckout}</td>
       </tr>`;
     }).join("");
   }
@@ -6308,27 +6920,27 @@ sb.auth.onAuthStateChange((_event, session) => {
   async function loadVisitPlanning() {
     const tbody = $("planTable");
     if (!tbody || !state.profile || !["admin", "coordinator"].includes(state.profile.role)) return;
-    tbody.innerHTML = '<tr><td colspan="7">Cargando agenda…</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8">Cargando agenda…</td></tr>';
     const { data, error } = await sb
       .from("visit_plans")
-      .select("id,visit_date,store_id,operator_id,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,store:stores(name),operator:profiles!visit_plans_operator_id_fkey(full_name,username),visit_plan_tasks(description)")
+      .select("id,visit_date,store_id,operator_id,coordinator_name,coordinator_arrived_at,coordinator_departed_at,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,store:stores(name),operator:profiles!visit_plans_operator_id_fkey(full_name,username),visit_plan_tasks(description)")
       .gte("visit_date", dateOffsetISO(todayISO(), -14))
       .order("visit_date", { ascending: true })
       .limit(250);
     if (error) {
-      tbody.innerHTML = `<tr><td colspan="7">Error: ${esc(error.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8">Error: ${esc(error.message)}</td></tr>`;
       $("planMeta").textContent = "Aplica la migración coordinator-visit-workflow.sql en Supabase.";
       return;
     }
     $("planMeta").textContent = `${data.length} visita(s) en agenda.`;
-    tbody.innerHTML = data.length ? taskByPlan(data) : '<tr><td colspan="7">No hay visitas publicadas en este período.</td></tr>';
+    tbody.innerHTML = data.length ? taskByPlan(data) : '<tr><td colspan="8">No hay visitas publicadas en este período.</td></tr>';
   }
   async function loadSupervisorVisitAlert() {
     const card = $("visitSupervisorAlert");
     if (!card || state.profile?.role !== "supervisor" || !state.profile.store_id) return;
     const { data, error } = await sb
       .from("visit_plans")
-      .select("id,visit_date,coordinator_name,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,visit_plan_tasks(description)")
+      .select("id,visit_date,coordinator_name,coordinator_departed_at,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,supervisor_checkout_confirmed_at,visit_plan_tasks(description)")
       .eq("store_id", state.profile.store_id)
       .eq("visit_date", todayISO())
       .order("created_at", { ascending: true });
@@ -6352,14 +6964,14 @@ sb.auth.onAuthStateChange((_event, session) => {
     $("visitSupervisorConfirm").textContent = visit.supervisor_confirmed_at ? "Llegada confirmada" : "Aceptar ingreso / Confirmar llegada";
     const exitButton = $("visitSupervisorCheckoutConfirm");
     if (exitButton) {
-      exitButton.hidden = !visit.cecom_checkout_at || Boolean(visit.supervisor_checkout_confirmed_at);
-      exitButton.disabled = !visit.cecom_checkout_at || Boolean(visit.supervisor_checkout_confirmed_at);
+      exitButton.hidden = !visit.coordinator_departed_at || Boolean(visit.supervisor_checkout_confirmed_at);
+      exitButton.disabled = !visit.coordinator_departed_at || Boolean(visit.supervisor_checkout_confirmed_at);
       exitButton.textContent = visit.supervisor_checkout_confirmed_at ? "Salida confirmada" : "Confirmar salida";
     }
     if (visit.supervisor_checkout_confirmed_at) {
       $("visitSupervisorStatus").textContent += ` Salida confirmada a las ${new Date(visit.supervisor_checkout_confirmed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}.`;
-    } else if (visit.cecom_checkout_at) {
-      $("visitSupervisorStatus").textContent += " CECOM registró la salida; confirma que el coordinador se retiró.";
+    } else if (visit.coordinator_departed_at) {
+      $("visitSupervisorStatus").textContent += " El coordinador registró su salida; confirma el retiro para que CECOM valide el cierre.";
     }
   }
   async function confirmSupervisorVisit() {
@@ -6390,7 +7002,9 @@ sb.auth.onAuthStateChange((_event, session) => {
   }
   async function loadCecomVisitValidation() {
     const tbody = $("cecomVisitsTable");
-    if (!tbody || state.profile?.role !== "cecom") return;
+    const viewerRole = state.profile?.role;
+    const allowedViewerRoles = ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"];
+    if (!tbody || !allowedViewerRoles.includes(viewerRole)) return;
     tbody.innerHTML = '<tr><td colspan="9">Cargando visitas…</td></tr>';
     const today = todayISO();
     const until = dateOffsetISO(today, 7);
@@ -6403,7 +7017,7 @@ sb.auth.onAuthStateChange((_event, session) => {
       .limit(250);
     if (error) {
       tbody.innerHTML = `<tr><td colspan="9">Error: ${esc(error.message)}</td></tr>`;
-      $("cecomVisitsMeta").textContent = "Aplica la migración coordinator-visit-workflow.sql en Supabase.";
+      $("cecomVisitsMeta").textContent = "Aplica las migraciones de flujo de visitas en Supabase.";
       return;
     }
     $("cecomVisitsMeta").textContent = `${data.length} visita(s) de hoy y los próximos siete días.`;
@@ -6421,8 +7035,10 @@ sb.auth.onAuthStateChange((_event, session) => {
       const supervisorCheckout = visit.supervisor_checkout_confirmed_at
         ? new Date(visit.supervisor_checkout_confirmed_at).toLocaleString("es-VE")
         : "Pendiente";
-      const canCheckin = todayVisit && visit.supervisor_confirmed_at && !visit.cecom_checkin_at;
-      const canCheckout = todayVisit && visit.cecom_checkin_at && !visit.cecom_checkout_at;
+      const canValidate = viewerRole === "cecom";
+      const canCheckin = canValidate && todayVisit && visit.supervisor_confirmed_at && !visit.cecom_checkin_at;
+      const canCheckout = canValidate && todayVisit && visit.cecom_checkin_at &&
+        visit.supervisor_checkout_confirmed_at && !visit.cecom_checkout_at;
       const actions = [
         canCheckin ? `<button class="button button-primary" data-visit-checkin="${esc(visit.id)}">Validar llegada</button>` : "",
         canCheckout ? `<button class="button button-soft" data-visit-checkout="${esc(visit.id)}">Registrar salida</button>` : "",
@@ -6450,13 +7066,23 @@ sb.auth.onAuthStateChange((_event, session) => {
     tbody.innerHTML = '<tr><td colspan="5">Cargando agenda de hoy…</td></tr>';
     const { data, error } = await sb
       .from("visit_plans")
-      .select("id,visit_date,store_id,operator_id,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,store:stores(name),visit_plan_tasks(description)")
+      .select("id,visit_date,store_id,operator_id,coordinator_name,coordinator_arrived_at,coordinator_departed_at,supervisor_confirmed_at,cecom_checkin_at,cecom_checkout_at,store:stores(name),visit_plan_tasks(description),visit_daily_tasks(description,status)")
       .eq("visit_date", todayISO())
       .order("created_at", { ascending: true });
     if (error) {
-      tbody.innerHTML = `<tr><td colspan="5">Error: ${esc(error.message)}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8">Error: ${esc(error.message)}</td></tr>`;
       $("coordTodayMeta").textContent = "No se pudo consultar el flujo de visitas.";
       return;
+    }
+    if (!state.visitDurationTimer) {
+      state.visitDurationTimer = setInterval(() => {
+        document.querySelectorAll("[data-coordinator-duration]").forEach((duration) => {
+          duration.textContent = formatVisitDuration(
+            duration.dataset.coordinatorDuration,
+            duration.dataset.coordinatorEnd || null
+          );
+        });
+      }, 60_000);
     }
     const ownVisits = state.profile.role === "coordinator"
       ? data.filter((visit) => String(visit.operator_id) === String(state.profile.id))
@@ -6466,14 +7092,50 @@ sb.auth.onAuthStateChange((_event, session) => {
       const checkin = visit.cecom_checkin_at
         ? `Validado ${new Date(visit.cecom_checkin_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })}`
         : "Pendiente CECOM";
+      const arrived = visit.coordinator_arrived_at
+        ? new Date(visit.coordinator_arrived_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })
+        : "Pendiente";
+      const departed = visit.coordinator_departed_at
+        ? new Date(visit.coordinator_departed_at).toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" })
+        : "Pendiente";
+      const duration = visit.coordinator_arrived_at
+        ? `<span data-coordinator-duration="${esc(visit.coordinator_arrived_at)}" data-coordinator-end="${esc(visit.coordinator_departed_at || "")}">${formatVisitDuration(visit.coordinator_arrived_at, visit.coordinator_departed_at)}</span>`
+        : "—";
+      const canMark = state.profile.role === "coordinator" &&
+        String(visit.operator_id) === String(state.profile.id);
+      const arrivalAction = canMark && visit.cecom_checkin_at && !visit.coordinator_arrived_at
+        ? `<button class="button button-soft" data-coordinator-arrival="${esc(visit.id)}">Registrar llegada</button>` : "";
+      const departureAction = canMark && visit.coordinator_arrived_at && !visit.coordinator_departed_at
+        ? `<button class="button button-soft" data-coordinator-departure="${esc(visit.id)}">Registrar salida</button>` : "";
       const manage = state.profile.role === "coordinator"
         && String(visit.operator_id) === String(state.profile.id)
         && visit.cecom_checkin_at && !visit.cecom_checkout_at
         ? `<button class="button button-soft" data-manage-visit="${esc(visit.id)}">Gestionar día</button>`
         : "Disponible después del check-in CECOM";
-      return `<tr><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td><td>${renderTaskList(visit.visit_plan_tasks)}</td>
-        <td>${visit.supervisor_confirmed_at ? "Confirmada" : "Pendiente"}</td><td>${checkin}</td><td>${manage}</td></tr>`;
-    }).join("") : '<tr><td colspan="5">No hay visitas programadas para hoy.</td></tr>';
+      const actions = [arrivalAction, departureAction, manage].filter(Boolean).join(" ") || "—";
+      const managedTasks = visit.visit_daily_tasks || [];
+      const taskSummary = `${renderTaskList(visit.visit_plan_tasks)}${managedTasks.length
+        ? `<br><small>Gestionadas (${managedTasks.filter((task) => task.status === "Completada").length}/${managedTasks.length}): ${managedTasks.map((task) => `${esc(task.description)} · ${esc(task.status)}`).join("; ")}</small>`
+        : ""}`;
+      return `<tr><td>${esc(visit.store?.name || storeLabel(visit.store_id))}<br><small>${esc(visit.coordinator_name || "Coordinador")}</small></td>
+        <td>${taskSummary}</td><td>${visit.supervisor_confirmed_at ? "Confirmada" : "Pendiente"}</td>
+        <td>${checkin}</td><td>${arrived}</td><td>${departed}</td><td>${duration}</td><td>${actions}</td></tr>`;
+    }).join("") : '<tr><td colspan="8">No hay visitas programadas para hoy.</td></tr>';
+  }
+  async function markCoordinatorVisitTime(button, action) {
+    const planId = button.dataset[action === "arrival" ? "coordinatorArrival" : "coordinatorDeparture"];
+    if (!planId) return;
+    button.disabled = true;
+    const { error } = await sb.rpc("record_coordinator_visit_time", {
+      p_plan_id: planId,
+      p_action: action,
+    });
+    if (error) {
+      button.disabled = false;
+      return showToast(`No se pudo registrar la ${action === "arrival" ? "llegada" : "salida"}: ${error.message}`);
+    }
+    showToast(action === "arrival" ? "Llegada registrada." : "Salida registrada.");
+    await loadCoordinatorVisitPanel();
   }
   async function loadDailyTasks(planId) {
     const panel = $("coordTaskPanel");
@@ -6570,6 +7232,10 @@ sb.auth.onAuthStateChange((_event, session) => {
       validateCecomVisit(button, button.dataset.visitCheckin ? "validate_visit_checkin" : "validate_visit_checkout");
     });
     $("coordTodayVisits")?.addEventListener("click", (event) => {
+      const arrival = event.target.closest("[data-coordinator-arrival]");
+      if (arrival) return markCoordinatorVisitTime(arrival, "arrival");
+      const departure = event.target.closest("[data-coordinator-departure]");
+      if (departure) return markCoordinatorVisitTime(departure, "departure");
       const button = event.target.closest("[data-manage-visit]");
       if (button) loadDailyTasks(button.dataset.manageVisit);
     });
@@ -6591,7 +7257,7 @@ sb.auth.onAuthStateChange((_event, session) => {
       .on("postgres_changes", { event: "*", schema: "public", table: "visit_plans" }, () => {
         const activePage = document.querySelector(".page.active")?.id;
         if (state.profile?.role === "supervisor" && activePage === "page-dashboard") loadSupervisorVisitAlert();
-        if (state.profile?.role === "cecom" && activePage === "page-visitas-cecom") loadCecomVisitValidation();
+        if (["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"].includes(state.profile?.role) && activePage === "page-visitas-cecom") loadCecomVisitValidation();
         if (["admin", "coordinator"].includes(state.profile?.role)) {
           if (activePage === "page-panel-coordinador") loadCoordinatorVisitPanel();
           if (activePage === "page-planificacion") loadVisitPlanning();
