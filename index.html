@@ -76,6 +76,32 @@
         </label>
         <div class="auth-error" id="loginError"></div>
         <button class="button button-primary full-width" type="submit" id="loginSubmit">Entrar</button>
+        <button class="button button-soft full-width" type="button" id="showRegistrationBtn">Solicitar cuenta</button>
+      </form>
+      <form class="auth-card" id="registrationForm" hidden>
+        <div class="auth-logo-wrap">
+          <img src="./LOGO_RIO_EDITABLE_PNG-removebg-preview.png" alt="Supermercado Río" class="logo-rio-img" />
+          <span><strong>RÍO <b>GESTIÓN</b></strong><small style="display:block;color:#556b72">SOLICITUD DE ACCESO</small></span>
+        </div>
+        <h2>Crear solicitud de cuenta</h2>
+        <p>La cuenta quedará pendiente hasta que Administración valide tu rol y tienda.</p>
+        <label class="auth-field"><span>USUARIO</span><input id="registerUsername" autocomplete="username" minlength="3" maxlength="40" required /></label>
+        <label class="auth-field"><span>NOMBRE COMPLETO</span><input id="registerFullName" autocomplete="name" minlength="5" maxlength="160" required /></label>
+        <label class="auth-field"><span>CÉDULA / DOCUMENTO</span><input id="registerIdentity" minlength="5" maxlength="40" required /></label>
+        <label class="auth-field"><span>TELÉFONO</span><input id="registerPhone" type="tel" autocomplete="tel" minlength="7" maxlength="32" required /></label>
+        <label class="auth-field"><span>ID INTERNO / EMPLEADO</span><input id="registerEmployeeId" minlength="2" maxlength="64" required /></label>
+        <label class="auth-field"><span>CONTRASEÑA</span><input id="registerPassword" type="password" autocomplete="new-password" minlength="10" required /></label>
+        <div class="auth-error" id="registrationError" role="alert"></div>
+        <button class="button button-primary full-width" type="submit" id="registrationSubmit">Enviar solicitud</button>
+        <button class="button button-soft full-width" type="button" id="backToLoginBtn">Volver a iniciar sesión</button>
+      </form>
+      <form class="auth-card" id="mfaForm" hidden>
+        <div class="auth-logo-wrap"><span><strong>RÍO <b>GESTIÓN</b></strong><small style="display:block;color:#556b72">VERIFICACIÓN EN DOS PASOS</small></span></div>
+        <h2>Verifica tu identidad</h2>
+        <p>Ingresa el código actual de 6 dígitos de tu aplicación Authenticator.</p>
+        <label class="auth-field"><span>CÓDIGO TOTP</span><input id="loginTotpCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required /></label>
+        <div class="auth-error" id="mfaError" role="alert"></div>
+        <button class="button button-primary full-width" type="submit" id="mfaSubmit">Verificar y entrar</button>
       </form>
       <form class="auth-card" id="passwordChangeForm" hidden>
         <div class="auth-logo-wrap">
@@ -108,6 +134,7 @@
         </a>
         <div class="topbar-right">
           <button class="button button-soft" id="installAppBtn" type="button" hidden>Descargar App</button>
+          <button class="button button-soft" id="securitySettingsBtn" type="button">Mi seguridad</button>
           <span class="clock-pill" id="liveClock" aria-live="polite">—</span>
           <span class="clock-pill" id="liveBcv" title="Tasa oficial BCV">BCV: —</span>
           <span class="demo-pill" id="envPill"><i></i> CONECTADO</span>
@@ -343,7 +370,7 @@
 
           <section class="page" id="page-visitas-imprevistas">
             <div class="page-heading">
-              <div><p class="eyebrow">CONTROL DE ACCESO · TRAZABILIDAD</p><h1>Registro de visitas imprevistas</h1><p class="subtitle">Registra coordinadores sin cita y directivos; la entrada se marca al crear el registro.</p></div>
+              <div><p class="eyebrow">CONTROL DE ACCESO · TRAZABILIDAD</p><h1>Registro de Visitas</h1><p class="subtitle">Registra coordinadores sin cita y directivos; la entrada se marca al crear el registro.</p></div>
               <button class="button button-soft" id="adhocVisitsRefresh" type="button">Actualizar</button>
             </div>
             <article class="panel">
@@ -351,6 +378,7 @@
               <form id="adhocVisitForm" class="visit-task-form">
                 <label class="field-label">TIPO DE VISITANTE<select id="adhocVisitorType" required><option value="coordinator">Coordinador sin visita programada</option><option value="director">Directivo</option></select></label>
                 <label class="field-label">NOMBRE Y APELLIDO<input id="adhocVisitorName" maxlength="160" required /></label>
+                <label class="field-label">CARGO<input id="adhocVisitorPosition" maxlength="120" required /></label>
                 <label class="field-label">TIENDA<select id="adhocVisitStore" required></select></label>
                 <label class="field-label">MOTIVO / OBSERVACIÓN<input id="adhocVisitReason" maxlength="1000" required /></label>
                 <button class="button button-primary" type="submit">Registrar llegada</button>
@@ -358,7 +386,7 @@
             </article>
             <article class="panel" style="margin-top:16px">
               <div class="panel-heading"><div><h2>Entradas y salidas</h2><p id="adhocVisitsMeta">Horas registradas por Supabase para auditoría.</p></div></div>
-              <div class="table-scroll"><table><thead><tr><th>Tipo</th><th>Visitante</th><th>Tienda</th><th>Motivo</th><th>Entrada</th><th>Salida / duración</th><th>Acción</th></tr></thead><tbody id="adhocVisitsTable"></tbody></table></div>
+              <div class="table-scroll"><table><thead><tr><th>Tipo</th><th>Visitante</th><th>Cargo</th><th>Tienda</th><th>Motivo</th><th>Entrada</th><th>Salida / duración</th><th>Acción</th></tr></thead><tbody id="adhocVisitsTable"></tbody></table></div>
             </article>
           </section>
 
@@ -396,6 +424,10 @@
             </div>
             <div class="formats-grid">
               <article class="panel">
+                <div id="consumptionSubtabs" class="users-tabs-bar" hidden role="tablist" aria-label="Registros de consumos">
+                  <button class="users-tab active" data-consumption-tab="main" type="button" aria-pressed="true">Consumos</button>
+                  <button class="users-tab" data-consumption-tab="breakage" type="button" aria-pressed="false">Averías / roturas</button>
+                </div>
                 <form id="dynamicFormSubmission">
                   <label class="field-label">TIENDA<select id="dynStoreSelect" required></select></label>
                   <div id="countBlockControls" class="count-block-controls" hidden>
@@ -733,19 +765,11 @@
               <button class="button button-soft" id="refreshScheduleBtn" type="button">Actualizar</button>
             </div>
 
-            <div class="metric-grid schedule-metrics">
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">PERSONAL ACTIVO</span></div><strong id="scheduleStaffTotal" class="metric-value">0</strong><small>En el alcance filtrado</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">APERTURA</span></div><strong id="scheduleAperturaCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
-              <article class="metric-card"><div class="metric-top"><span class="metric-label">INTERMEDIO</span></div><strong id="scheduleIntermedioCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
-              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">CIERRE / LIBRES</span></div><strong id="scheduleCierreLibreCount" class="metric-value">0 / 0</strong><small>Cierre y libres del día</small></article>
+            <div class="users-tabs-bar" role="tablist" aria-label="Horario y asistencia">
+              <button class="users-tab active" data-schedule-tab="template" type="button" aria-pressed="true">Horario</button>
+              <button class="users-tab" data-schedule-tab="attendance" type="button" aria-pressed="false">Asistencia</button>
             </div>
-
-            <div class="filter-strip schedule-filters">
-              <label><span>FECHA DE TURNO</span><input id="scheduleViewDate" type="date" /></label>
-              <label><span>REGIÓN</span><select id="scheduleRegionFilter"></select></label>
-              <label><span>TIENDA</span><select id="scheduleStoreFilter"></select></label>
-            </div>
-
+            <div id="scheduleTemplatePanel">
             <article class="panel table-panel" style="margin-bottom:16px">
               <div class="panel-heading schedule-list-heading">
                 <div><h2>Meta de personal por tienda</h2><p id="scheduleStaffTargetMeta">Compara el personal activo registrado con la meta establecida para cada tienda.</p></div>
@@ -765,12 +789,11 @@
 
             <div class="formats-grid" id="scheduleAdminCard">
               <article class="panel">
-                <div class="panel-heading"><div><h2>Agregar personal</h2><p>Nombre y apellido, tienda, cargo y turno del día.</p></div></div>
+                <div class="panel-heading"><div><h2>Agregar personal</h2><p>Registra nombre y apellido, tienda y cargo; el turno se asigna en Asistencia.</p></div></div>
                 <form id="scheduleStaffForm">
                   <label class="field-label">NOMBRE Y APELLIDO<input id="staffFullName" type="text" placeholder="Ej. Carlos Pérez" required /></label>
                   <label class="field-label">TIENDA<select id="staffStoreSelect" required></select></label>
                   <label class="field-label">CARGO<select id="staffPositionSelect" required></select></label>
-                  <label class="field-label">TURNO<select id="staffShiftSelect"></select></label>
                   <button class="button button-primary full-width" type="submit">Agregar persona</button>
                 </form>
               </article>
@@ -778,7 +801,7 @@
 
             <article class="panel table-panel" style="margin-top:16px">
               <div class="panel-heading schedule-list-heading">
-                <div><h2>Programación de turnos por persona</h2><p id="scheduleListCaption">Cambia Apertura / Cierre / Intermedio / Libre o da de baja al personal.</p></div>
+              <div><h2>Plantilla de personal</h2><p id="scheduleListCaption">Elimina personal únicamente desde esta plantilla.</p></div>
               </div>
               <div class="table-scroll">
                 <table class="schedule-table">
@@ -787,8 +810,6 @@
                       <th>Nombre y apellido</th>
                       <th>Tienda</th>
                       <th>Cargo</th>
-                      <th>Turno (fecha)</th>
-                      <th>Estado</th>
                       <th>Acciones</th>
                     </tr>
                   </thead>
@@ -796,6 +817,19 @@
                 </table>
               </div>
             </article>
+            </div>
+            <div id="scheduleAttendancePanel" hidden>
+            <div class="metric-grid schedule-metrics">
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">PERSONAL ACTIVO</span></div><strong id="scheduleStaffTotal" class="metric-value">0</strong><small>En el alcance filtrado</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">APERTURA</span></div><strong id="scheduleAperturaCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
+              <article class="metric-card"><div class="metric-top"><span class="metric-label">INTERMEDIO</span></div><strong id="scheduleIntermedioCount" class="metric-value">0</strong><small>Para la fecha seleccionada</small></article>
+              <article class="metric-card highlight-card"><div class="metric-top"><span class="metric-label">CIERRE / LIBRES</span></div><strong id="scheduleCierreLibreCount" class="metric-value">0 / 0</strong><small>Cierre y libres del día</small></article>
+            </div>
+            <div class="filter-strip schedule-filters">
+              <label><span>FECHA DE TURNO</span><input id="scheduleViewDate" type="date" /></label>
+              <label><span>REGIÓN</span><select id="scheduleRegionFilter"></select></label>
+              <label><span>TIENDA</span><select id="scheduleStoreFilter"></select></label>
+            </div>
             <section class="schedule-attendance-section" aria-label="Asistencia y disponibilidad">
               <div class="panel-heading"><div><h2>Headcount por rol</h2><p>Presentes / requeridos y faltantes para la fecha seleccionada.</p></div></div>
               <div id="roleHeadcountMetrics" class="metric-grid schedule-metrics"></div>
@@ -808,6 +842,7 @@
                 <div class="table-scroll"><table><thead><tr><th>Turno</th><th>Supervisores disponibles</th><th>Operadores disponibles</th></tr></thead><tbody id="shiftAvailabilityTable"></tbody></table></div>
               </article>
             </section>
+            </div>
           </section>
 
           <section class="page" id="page-usuarios">
@@ -823,6 +858,10 @@
                 <article class="panel">
                   <div class="panel-heading"><div><h2>Usuarios en tu alcance</h2><p id="userPresenceMeta">El administrador puede ver la conexión; se actualiza cada 30 segundos.</p></div></div>
                   <div class="table-scroll"><table><thead><tr><th>Usuario</th><th>Nombre</th><th>Teléfono</th><th>Rol</th><th>Estado de cuenta</th><th id="userPresenceHeader">Conexión</th><th>Acción</th></tr></thead><tbody id="usersTable"></tbody></table></div>
+                </article>
+                <article class="panel" id="pendingRegistrationsPanel" hidden>
+                  <div class="panel-heading"><div><h2>Solicitudes pendientes</h2><p>Asigna rol y ubicación antes de aprobar el acceso.</p></div></div>
+                  <div class="table-scroll"><table><thead><tr><th>Usuario / nombre</th><th>Documento / ID interno</th><th>Teléfono</th><th>Rol</th><th>Región</th><th>Tienda</th><th>Acción</th></tr></thead><tbody id="pendingRegistrationsTable"></tbody></table></div>
                 </article>
               </div>
               <div class="users-tab-panel" data-tab-panel="crear">
@@ -1103,16 +1142,21 @@
                   <div class="panel-heading"><div><h2>Registrar llegada</h2><p>El registro inicial queda en portón con fecha y responsable automáticos.</p></div></div>
                   <form id="receptionForm">
                     <label class="field-label">UBICACIÓN<select id="receptionEntryStore" required></select></label>
-                    <label class="field-label">PROVEEDOR / ORIGEN<input id="receptionProvider" maxlength="160" required /></label>
-                    <label class="field-label">UNIDAD / PLACA<input id="receptionUnit" maxlength="80" required /></label>
+                    <label class="field-label">RECEPTOR / CARGO<input id="receptionReceiver" maxlength="160" placeholder="Nombre y cargo de quien recibe" required /></label>
+                    <label class="field-label">FECHA Y HORA DE LLEGADA<input id="receptionArrivalAt" type="datetime-local" required /></label>
+                    <label class="field-label">PROVEEDOR / TRANSPORTISTA<input id="receptionProvider" maxlength="160" required /></label>
+                    <label class="field-label">UNIDAD / PLACA<input id="receptionUnit" maxlength="7" minlength="5" pattern="[A-Za-z0-9]{5,7}" required /></label>
                     <label class="field-label">CHOFER<input id="receptionDriver" maxlength="160" required /></label>
                     <label class="field-label">CÉDULA DEL CHOFER<input id="receptionDriverIdentity" maxlength="40" required /></label>
-                    <label class="field-label">FACTURA (OPCIONAL AL INGRESAR)<input id="receptionInvoice" maxlength="100" /></label>
-                    <label class="field-label">PRECINTOS<input id="receptionSeals" maxlength="250" placeholder="Ej. 12345, 67890" /></label>
+                    <label class="field-label">FACTURA / GUÍA<input id="receptionInvoice" maxlength="100" required /></label>
+                    <label class="field-label">¿TRAE PRECINTO?<select id="receptionSealStatus" required><option value="">Selecciona...</option><option value="intact">Sí, íntegro</option><option value="broken">Sí, roto</option><option value="missing">No trae / faltante</option><option value="none">No aplica</option></select></label>
+                    <label class="field-label" id="receptionSealsField">NÚMERO DE PRECINTO<input id="receptionSeals" maxlength="250" placeholder="Ej. 12345, 67890" /></label>
+                    <label class="field-label">NOVEDAD / DIFERENCIA<select id="receptionIssue" required><option value="false">Sin novedad</option><option value="true">Con novedad / diferencia</option></select></label>
                     <label class="field-label">REGISTRADO POR<input id="receptionActor" readonly /></label>
-                    <label class="field-label">FOTOS DE LA MERCANCÍA<input id="receptionPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple /><small>Hasta 10 fotos JPG, PNG o WEBP; máximo 10 MB por foto y 30 MB en total.</small></label>
+                    <label class="field-label">FOTOS DE EVIDENCIA<input id="receptionPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple /><small>JPG, PNG o WEBP; máximo 5 MB por foto.</small></label>
                     <label class="field-label">OBSERVACIONES<textarea id="receptionNotes" rows="3" maxlength="1000"></textarea></label>
-                    <button class="button button-primary full-width" type="submit">Registrar llegada</button>
+                    <p class="auth-error" id="receptionFormError" role="alert" hidden></p>
+                    <button class="button button-primary full-width" id="receptionSubmitBtn" type="submit" disabled>Registrar llegada</button>
                   </form>
                 </article>
               </div>
@@ -1135,8 +1179,8 @@
                 </div>
                 <div class="table-scroll">
                   <table>
-                    <thead><tr><th>Ingreso</th><th>Ubicación</th><th>Proveedor</th><th>Unidad</th><th>Chofer / cédula</th><th>Factura</th><th>Precintos</th><th>Etapa</th><th>Fotos</th><th>Registrado por</th></tr></thead>
-                    <tbody id="receptionHistoryTable"><tr><td colspan="10">Aplica filtros para ver registros.</td></tr></tbody>
+                    <thead><tr><th>Ingreso</th><th>Ubicación</th><th>Receptor</th><th>Proveedor</th><th>Unidad</th><th>Chofer / cédula</th><th>Factura</th><th>Precintos</th><th>Etapa</th><th>Fotos</th><th>Registrado por</th></tr></thead>
+                    <tbody id="receptionHistoryTable"><tr><td colspan="11">Aplica filtros para ver registros.</td></tr></tbody>
                   </table>
                 </div>
               </article>
@@ -1245,7 +1289,29 @@
     <dialog class="pilot-reset-dialog" id="iosInstallDialog" aria-labelledby="iosInstallTitle">
       <form method="dialog"><h2 id="iosInstallTitle">Agregar Río Gestión a inicio</h2><p>En Safari, pulsa <strong>Compartir</strong> y selecciona <strong>Agregar a pantalla de inicio</strong>. Luego abre Río Gestión desde el nuevo ícono.</p><div class="pilot-reset-actions"><button class="button button-primary" value="close">Entendido</button></div></form>
     </dialog>
+    <dialog id="securityDialog" class="modal-dialog">
+      <article class="panel">
+        <div class="panel-heading"><div><h2>Seguridad de la cuenta</h2><p>Configura Google Authenticator o una aplicación TOTP compatible.</p></div><button class="button button-soft" type="button" data-close-dialog="securityDialog">Cerrar</button></div>
+        <label class="field-label">CIERRE POR INACTIVIDAD<select id="idleTimeoutSelect"><option value="5">5 minutos</option><option value="10">10 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option></select></label>
+        <button class="button button-primary" id="enrollTotpBtn" type="button">Configurar autenticación en dos pasos</button>
+        <div id="totpEnrollPanel" hidden>
+          <p>Escanea el QR con tu aplicación. Si no puedes escanearlo, ingresa la clave manual. No compartas esta clave.</p>
+          <div id="totpQrCode" class="totp-qr"></div>
+          <label class="field-label">CLAVE MANUAL<input id="totpSecret" readonly /></label>
+          <label class="field-label">CÓDIGO DE 6 DÍGITOS<input id="totpEnrollCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" /></label>
+          <button class="button button-primary" id="verifyTotpEnrollBtn" type="button">Verificar y activar</button>
+        </div>
+        <p id="securityStatus" role="status"></p>
+      </article>
+    </dialog>
+    <dialog id="idleWarningDialog" class="modal-dialog">
+      <article class="panel">
+        <h2>Tu sesión está por cerrarse</h2>
+        <p>Se cerrará por inactividad en menos de un minuto.</p>
+        <div class="modal-actions"><button class="button button-primary" id="keepSessionBtn" type="button">Mantener sesión</button><button class="button button-soft" id="idleLogoutBtn" type="button">Cerrar sesión</button></div>
+      </article>
+    </dialog>
     <script src="./vendor/supabase.js"></script>
-    <script charset="utf-8" src="./app.js?v=71"></script>
+    <script charset="utf-8" src="./app.js?v=72"></script>
   </body>
 </html>

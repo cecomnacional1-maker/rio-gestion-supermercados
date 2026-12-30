@@ -7,6 +7,10 @@ window.sb = sb;
 const state = {
   user: null,
   profile: null,
+  pendingMfaSession: null,
+  pendingTotpFactorId: null,
+  pendingMfaChallengeId: null,
+  consumptionSubmode: "main",
   regions: [],
   stores: [],
   visibleStores: [],
@@ -15,6 +19,9 @@ const state = {
   presenceWriteError: "",
   presenceHeartbeatTimer: null,
   presenceVisibilityListenerBound: false,
+  idleWarningTimer: null,
+  idleLogoutTimer: null,
+  idleActivityListenerBound: false,
   fuelLogs: [],
   arqueos: [],
   valijas: [],
@@ -769,7 +776,7 @@ function switchPage(pageId, templateCode = "") {
   const role = state.profile?.role;
   const pageRoles = {
     "panel-coordinador": ["admin", "coordinator"],
-    planificacion: ["admin", "coordinator", "supervisor", "operator"],
+    planificacion: ["admin", "coordinator"],
     "visitas-cecom": ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"],
     "visitas-imprevistas": ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
     notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
@@ -914,13 +921,14 @@ function renderReceptionModule() {
         })),
         {
           store: store?.name || "Tienda",
-          date: formatDateTime(row.created_at),
+          date: formatDateTime(row.gate_at || row.created_at),
           reference: row.invoice_number || row.unit,
         }
       ) || "—";
       return `<tr>
-        <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
+        <td>${escapeReceptionHtml(formatDateTime(row.gate_at || row.created_at))}</td>
         <td>${escapeReceptionHtml(store?.name || "—")}</td>
+        <td>${escapeReceptionHtml(row.receiver || "—")}</td>
         <td>${escapeReceptionHtml(row.provider)}</td>
         <td>${escapeReceptionHtml(row.unit)}</td>
         <td>${escapeReceptionHtml(row.driver)}</td>
@@ -944,12 +952,12 @@ function renderReceptionModule() {
         })),
         {
           store: store?.name || "Tienda",
-          date: formatDateTime(row.created_at),
+          date: formatDateTime(row.gate_at || row.created_at),
           reference: row.invoice_number || row.unit,
         }
       ) || "—";
       return `<tr>
-        <td>${escapeReceptionHtml(formatDateTime(row.created_at))}</td>
+        <td>${escapeReceptionHtml(formatDateTime(row.gate_at || row.created_at))}</td>
         <td>${escapeReceptionHtml(store?.name || "—")}</td>
         <td>${escapeReceptionHtml(row.provider)}</td>
         <td>${escapeReceptionHtml(row.unit)}</td>
@@ -960,7 +968,7 @@ function renderReceptionModule() {
         <td>${photoLinks}</td>
         <td>${escapeReceptionHtml(row.created_by_name || "—")}</td>
       </tr>`;
-    }).join("") || '<tr><td colspan="10">No hay operaciones para el período seleccionado.</td></tr>';
+    }).join("") || '<tr><td colspan="11">No hay operaciones para el período seleccionado.</td></tr>';
   }
 }
 
@@ -1012,7 +1020,7 @@ async function loadReceptionModule() {
   for (let offset = 0; ; offset += pageSize) {
     let query = sb
       .from("reception_movements")
-        .select("id, store_id, provider, unit, driver, driver_identity, invoice_number, seals, observations, photo_paths, status, stage, gate_at, dock_at, exit_at, created_at, created_by_name")
+        .select("id, store_id, receiver, provider, unit, driver, driver_identity, invoice_number, seals, observations, photo_paths, status, stage, gate_at, dock_at, exit_at, created_at, created_by_name")
       .in("store_id", stores.map((store) => store.id))
       .order("created_at", { ascending: false })
       .range(offset, offset + pageSize - 1);
@@ -1058,41 +1066,81 @@ async function loadReceptionModule() {
 
 async function submitReceptionMovement(event) {
   event.preventDefault();
+  const form = event.currentTarget;
+  const submitButton = $("receptionSubmitBtn");
+  const errorEl = $("receptionFormError");
+  if (errorEl) {
+    errorEl.hidden = true;
+    errorEl.textContent = "";
+  }
+  const fail = (message, fieldId) => {
+    if (errorEl) {
+      errorEl.textContent = message;
+      errorEl.hidden = false;
+    }
+    const field = fieldId ? $(fieldId) : null;
+    field?.classList.add("invalid");
+    field?.scrollIntoView({ behavior: "smooth", block: "center" });
+    field?.focus({ preventScroll: true });
+    return false;
+  };
+  form.querySelectorAll(".invalid").forEach((field) => field.classList.remove("invalid"));
   const storeId = Number($("receptionEntryStore")?.value || 0);
   if (!storeId || !state.visibleStores.some((store) => Number(store.id) === storeId)) {
-    return showToast("Selecciona una ubicación dentro de tu alcance.");
+    return fail("Selecciona una ubicación dentro de tu alcance.", "receptionEntryStore");
+  }
+  const arrivalValue = $("receptionArrivalAt")?.value || "";
+  const arrivalAt = new Date(arrivalValue);
+  if (!arrivalValue || Number.isNaN(arrivalAt.getTime()) || arrivalAt.getTime() > Date.now()) {
+    return fail("Indica una fecha y hora de llegada válida, no futura.", "receptionArrivalAt");
   }
   const requiredTextFields = [
+    ["receptionReceiver", "Receptor"],
     ["receptionProvider", "Proveedor"],
     ["receptionUnit", "Unidad / placa"],
     ["receptionDriver", "Conductor"],
     ["receptionDriverIdentity", "Identificación del conductor"],
+    ["receptionInvoice", "Factura / guía"],
   ];
   const missingField = requiredTextFields.find(([id]) => !$(id)?.value.trim());
-  if (missingField) return showToast(`${missingField[1]} es obligatorio; no se guardó la llegada.`);
-  const submitButton = event.currentTarget.querySelector('button[type="submit"]');
-  if (submitButton) submitButton.disabled = true;
+  if (missingField) return fail(`${missingField[1]} es obligatorio.`, missingField[0]);
+  if (!/^[a-z0-9]{5,7}$/i.test($("receptionUnit").value.trim())) {
+    return fail("La placa debe tener 5–7 caracteres alfanuméricos.", "receptionUnit");
+  }
+  const sealStatus = $("receptionSealStatus")?.value;
+  const sealNumber = $("receptionSeals")?.value.trim();
+  if (!sealStatus || (["intact", "broken"].includes(sealStatus) && !sealNumber)) {
+    return fail("Selecciona el estado del precinto y registra su número si lo trae.", "receptionSealStatus");
+  }
+  const needsEvidence = $("receptionIssue")?.value === "true" || ["broken", "missing"].includes(sealStatus);
+  const observations = $("receptionNotes")?.value.trim() || "";
   const files = Array.from($("receptionPhotos")?.files || []);
+  if (needsEvidence && observations.length < 15) {
+    return fail("Describe la novedad en al menos 15 caracteres.", "receptionNotes");
+  }
+  if (needsEvidence && files.length < 1) {
+    return fail("Adjunta al menos una foto de evidencia.", "receptionPhotos");
+  }
   if (files.length > RONDA_MAX_PHOTOS) {
-    if (submitButton) submitButton.disabled = false;
-    return showToast(`Puedes adjuntar un máximo de ${RONDA_MAX_PHOTOS} fotos.`);
+    return fail(`Puedes adjuntar un máximo de ${RONDA_MAX_PHOTOS} fotos.`, "receptionPhotos");
   }
   if (files.some((file) =>
     !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-    file.size > RONDA_MAX_PHOTO_BYTES
+    file.size > 5 * 1024 * 1024
   )) {
-    if (submitButton) submitButton.disabled = false;
-    return showToast("Usa fotos JPG, PNG o WEBP de hasta 10 MB cada una.");
+    return fail("Usa fotos JPG, PNG o WEBP de hasta 5 MB cada una.", "receptionPhotos");
   }
   if (files.reduce((total, file) => total + file.size, 0) > RONDA_MAX_TOTAL_BYTES) {
-    if (submitButton) submitButton.disabled = false;
-    return showToast("El conjunto de fotos no puede superar los 30 MB por llegada.");
+    return fail("El conjunto de fotos supera el límite permitido.", "receptionPhotos");
   }
   if (files.length && !window.crypto?.randomUUID) {
-    if (submitButton) submitButton.disabled = false;
-    return showToast("Este navegador no permite generar nombres seguros para las fotos.");
+    return fail("Este navegador no permite generar nombres seguros para las fotos.", "receptionPhotos");
   }
 
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = "Guardando...";
+  }
   const uploadedPaths = [];
   const removeUploadedPhotos = async () => {
     if (!uploadedPaths.length) return;
@@ -1105,6 +1153,21 @@ async function submitReceptionMovement(event) {
     }
   };
   try {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: duplicates, error: duplicateError } = await sb
+      .from("reception_movements")
+      .select("id")
+      .eq("store_id", storeId)
+      .eq("provider", $("receptionProvider").value.trim())
+      .eq("invoice_number", $("receptionInvoice").value.trim())
+      .eq("status", "active")
+      .gte("created_at", since)
+      .limit(1);
+    if (duplicateError) throw duplicateError;
+    if (duplicates?.length) {
+      fail("Ya existe una recepción activa con esa factura, tienda y proveedor en las últimas 24 horas.", "receptionInvoice");
+      return;
+    }
     for (const file of files) {
       const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
       const path = `reception/${storeId}/${window.crypto.randomUUID()}.${extension}`;
@@ -1117,19 +1180,37 @@ async function submitReceptionMovement(event) {
 
     const { error } = await sb.from("reception_movements").insert({
       store_id: storeId,
+      receiver: $("receptionReceiver").value.trim(),
+      gate_at: arrivalAt.toISOString(),
       provider: $("receptionProvider").value.trim(),
       unit: $("receptionUnit").value.trim(),
       driver: $("receptionDriver").value.trim(),
       driver_identity: $("receptionDriverIdentity").value.trim(),
-      invoice_number: $("receptionInvoice").value.trim() || null,
-      seals: $("receptionSeals").value.trim() || null,
-      observations: $("receptionNotes").value.trim() || null,
+      invoice_number: $("receptionInvoice").value.trim(),
+      seals: sealNumber || null,
+      seal_status: sealStatus,
+      has_difference: $("receptionIssue").value === "true",
+      observations: observations || null,
       photo_paths: uploadedPaths,
     });
     if (error) throw error;
     uploadedPaths.length = 0;
     showToast("Llegada registrada en portón.");
-    event.currentTarget.reset();
+  } catch (error) {
+    await removeUploadedPhotos();
+    fail(`Error registrando la llegada: ${error.message}`, null);
+    return;
+  } finally {
+    if (submitButton) {
+      submitButton.disabled = false;
+      submitButton.textContent = "Registrar llegada";
+    }
+  }
+  try {
+    form?.reset();
+    $("receptionArrivalAt").value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+      .toISOString().slice(0, 16);
+    updateReceptionFormValidity();
     $("receptionActor").value = getActorName();
     if (state.profile?.role === "inspector") {
       $("receptionEntryStore").value = String(state.profile.store_id);
@@ -1138,11 +1219,36 @@ async function submitReceptionMovement(event) {
     setReceptionTab("gate");
     await loadReceptionModule();
   } catch (error) {
-    await removeUploadedPhotos();
-    showToast(`Error registrando la llegada: ${error.message}`);
-  } finally {
-    if (submitButton) submitButton.disabled = false;
+    console.error("La llegada se guardó, pero no se pudo actualizar la vista:", error);
+    showToast("Llegada registrada. No se pudo actualizar la lista; pulsa Actualizar.");
   }
+}
+
+function updateReceptionFormValidity() {
+  const form = $("receptionForm");
+  const button = $("receptionSubmitBtn");
+  if (!form || !button || button.textContent === "Guardando...") return;
+  const arrival = new Date($("receptionArrivalAt")?.value || "");
+  const sealStatus = $("receptionSealStatus")?.value;
+  const needsEvidence = $("receptionIssue")?.value === "true" || ["broken", "missing"].includes(sealStatus);
+  const files = Array.from($("receptionPhotos")?.files || []);
+  const requiredIds = [
+    "receptionReceiver", "receptionProvider", "receptionUnit", "receptionDriver",
+    "receptionDriverIdentity", "receptionInvoice",
+  ];
+  const textValid = requiredIds.every((id) => $(id)?.value.trim());
+  const placaValid = /^[a-z0-9]{5,7}$/i.test($("receptionUnit")?.value.trim() || "");
+  const sealValid = Boolean(sealStatus) &&
+    (!["intact", "broken"].includes(sealStatus) || Boolean($("receptionSeals")?.value.trim()));
+  const evidenceValid = !needsEvidence ||
+    (files.length > 0 && ($("receptionNotes")?.value.trim().length || 0) >= 15);
+  const filesValid = files.every((file) =>
+    ["image/jpeg", "image/png", "image/webp"].includes(file.type) &&
+    file.size <= 5 * 1024 * 1024
+  );
+  const dateValid = !Number.isNaN(arrival.getTime()) && arrival.getTime() <= Date.now();
+  button.disabled = !form.checkValidity() || !textValid || !placaValid ||
+    !sealValid || !evidenceValid || !filesValid || !dateValid;
 }
 
 async function advanceReceptionMovement(movementId, nextStage) {
@@ -1155,6 +1261,9 @@ async function advanceReceptionMovement(movementId, nextStage) {
   }
   const update = { stage: nextStage };
   if (nextStage === "exit") {
+    if (!current.gate_at || Date.now() < new Date(current.gate_at).getTime()) {
+      return showToast("No se puede registrar salida antes de la llegada.");
+    }
     const invoice = document.querySelector(`[data-reception-invoice="${CSS.escape(String(movementId))}"]`)?.value.trim();
     if (!invoice) return showToast("Registra el número de factura antes de dar salida.");
     update.invoice_number = invoice;
@@ -1176,6 +1285,7 @@ function exportReceptionCsv() {
   const columns = [
     ["created_at", "Ingreso"],
     ["store", "Ubicación"],
+    ["receiver", "Receptor"],
     ["provider", "Proveedor"],
     ["unit", "Unidad"],
     ["driver", "Chofer"],
@@ -1197,7 +1307,7 @@ function exportReceptionCsv() {
       const value = key === "store"
         ? storeById.get(String(row.store_id)) || ""
         : key === "created_at"
-          ? formatDateTime(row.created_at)
+          ? formatDateTime(row.gate_at || row.created_at)
           : key === "stage"
             ? receptionStageLabel(row.stage)
             : row[key];
@@ -1285,7 +1395,7 @@ function applyRolePermissions() {
   if (usersNav) usersNav.style.display = showUsers ? "" : "none";
   const roleOnlyPages = {
     "panel-coordinador": ["admin", "coordinator"],
-    planificacion: ["admin", "coordinator", "supervisor", "operator"],
+    planificacion: ["admin", "coordinator"],
     "visitas-cecom": ["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"],
     "visitas-imprevistas": ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
     notificaciones: ["admin", "cecom", "coordinator", "supervisor", "operator", "gerente", "manager", "national_manager", "gerente_nacional"],
@@ -3237,7 +3347,6 @@ function getAvailableShifts() {
 
 function populateScheduleDropdowns() {
   const positions = getAvailablePositions();
-  const shifts = getAvailableShifts();
 
   const posSelect = $("staffPositionSelect");
   if (posSelect) {
@@ -3246,144 +3355,35 @@ function populateScheduleDropdowns() {
       .join("");
   }
 
-  const shiftSelect = $("staffShiftSelect");
-  if (shiftSelect) {
-    shiftSelect.innerHTML =
-      shifts.map((sh) => `<option value="${sh.id}">${sh.name}</option>`).join("") +
-      `<option value="__LIBRE__">Libre</option>`;
-  }
 }
 
 function renderScheduleTable() {
   const tbody = $("scheduleTable");
   if (!tbody) return;
-
   const editable = canEditSchedule();
   const filteredStores = getFilteredScheduleStores();
   const visibleStoreIds = new Set(filteredStores.map((s) => Number(s.id)));
   const storeMap = new Map(state.stores.map((s) => [Number(s.id), s.name]));
-  const positions = getAvailablePositions();
-  const shifts = getAvailableShifts();
-
-  const posMap = new Map(positions.map((p) => [String(p.id), p.name]));
-  const shiftMap = new Map(shifts.map((sh) => [String(sh.id), sh.name]));
-  const assignByStaff = new Map(state.scheduleAssignments.map((a) => [Number(a.staff_id), a]));
-
+  const posMap = new Map(getAvailablePositions().map((p) => [String(p.id), p.name]));
   const staffRows = state.scheduleStaff.filter((st) => visibleStoreIds.has(Number(st.store_id)));
-
-  let apertura = 0;
-  let intermedio = 0;
-  let cierre = 0;
-  let libre = 0;
-
   if (!staffRows.length) {
-    tbody.innerHTML = '<tr><td colspan="6">Sin personal registrado en este alcance. Agrega una persona arriba.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="4">Sin personal registrado en este alcance. Agrega una persona arriba.</td></tr>';
   } else {
-    tbody.innerHTML = staffRows
-      .map((person) => {
-        const assign = assignByStaff.get(Number(person.id));
-        const shiftName = assign?.is_day_off
-          ? "Libre"
-          : assign?.shift_id
-          ? shiftMap.get(String(assign.shift_id)) || "Turno"
-          : "Sin asignar";
-
-        const lower = shiftName.toLowerCase();
-        if (person.active) {
-          if (lower.includes("apertura")) apertura++;
-          else if (lower.includes("intermedio")) intermedio++;
-          else if (lower.includes("cierre")) cierre++;
-          else libre++;
-        }
-
-        const shiftOptions =
-          `<option value="">Sin asignar</option>` +
-          `<option value="__LIBRE__" ${assign?.is_day_off ? "selected" : ""}>Libre</option>` +
-          shifts
-            .map(
-              (sh) =>
-                `<option value="${sh.id}" ${
-                  !assign?.is_day_off && String(assign?.shift_id) === String(sh.id) ? "selected" : ""
-                }>${sh.name}</option>`
-            )
-            .join("");
-
-        return `
-          <tr>
-            <td><strong>${person.full_name}</strong></td>
-            <td>${storeMap.get(Number(person.store_id)) || `Tienda ${person.store_id}`}</td>
-            <td>${posMap.get(String(person.position_id)) || "—"}</td>
-            <td>
-              ${
-                editable && person.active
-                  ? `<select class="sched-shift-select" data-assign-staff="${person.id}" data-assign-store="${person.store_id}">${shiftOptions}</select>`
-                  : `<span class="status-tag">${shiftName}</span>`
-              }
-            </td>
-            <td><span class="status-tag ${person.active ? "success" : ""}">${person.active ? "Activo" : "Baja"}</span></td>
-            <td>
-              ${
-                editable
-                  ? `<button type="button" class="sched-mini-btn" data-toggle-staff="${person.id}" data-next-active="${person.active ? "0" : "1"}">${
-                      person.active ? "Dar de baja" : "Reingresar"
-                    }</button>
-                     <button type="button" class="sched-mini-btn danger" data-del-staff="${person.id}">Eliminar</button>`
-                  : "<small>Solo lectura</small>"
-              }
-            </td>
-          </tr>`;
-      })
-      .join("");
+    tbody.innerHTML = staffRows.map((person) => `
+      <tr>
+        <td><strong>${esc(person.full_name)}</strong></td>
+        <td>${esc(storeMap.get(Number(person.store_id)) || `Tienda ${person.store_id}`)}</td>
+        <td>${esc(posMap.get(String(person.position_id)) || "—")}</td>
+        <td>${editable
+          ? `<button type="button" class="sched-mini-btn danger" data-del-staff="${esc(person.id)}">Eliminar</button>`
+          : "<small>Solo lectura</small>"}</td>
+      </tr>`).join("");
   }
-
-  if ($("scheduleStaffTotal")) $("scheduleStaffTotal").textContent = String(staffRows.filter((r) => r.active).length);
-  if ($("scheduleAperturaCount")) $("scheduleAperturaCount").textContent = String(apertura);
-  if ($("scheduleIntermedioCount")) $("scheduleIntermedioCount").textContent = String(intermedio);
-  if ($("scheduleCierreLibreCount")) $("scheduleCierreLibreCount").textContent = `${cierre} / ${libre}`;
   renderScheduleStaffTargets(
     filteredStores,
     staffRows,
     state.profile?.role === "admin"
   );
-
-  tbody.querySelectorAll("[data-assign-staff]").forEach((sel) => {
-    sel.addEventListener("change", async () => {
-      const staff_id = Number(sel.dataset.assignStaff);
-      const store_id = Number(sel.dataset.assignStore);
-      const work_date = $("scheduleViewDate")?.value || todayISO();
-      const val = sel.value;
-      const is_day_off = val === "__LIBRE__";
-      const shift_id = !is_day_off && val && !String(val).startsWith("def-") ? Number(val) : null;
-
-      const { error } = await sb.from("schedule_assignments").upsert(
-        {
-          staff_id,
-          store_id,
-          work_date,
-          shift_id,
-          is_day_off,
-          updated_by: state.profile?.id || null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "staff_id,work_date" }
-      );
-
-      if (error) return showToast("Error asignando turno: " + error.message);
-      showToast("Turno actualizado.");
-      await loadScheduleModule();
-    });
-  });
-
-  tbody.querySelectorAll("[data-toggle-staff]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const id = Number(btn.dataset.toggleStaff);
-      const active = btn.dataset.nextActive === "1";
-      const { error } = await sb.from("schedule_staff").update({ active }).eq("id", id);
-      if (error) return showToast("Error actualizando persona: " + error.message);
-      showToast(active ? "Persona reingresada." : "Persona dada de baja.");
-      await loadScheduleModule();
-    });
-  });
 
   tbody.querySelectorAll("[data-del-staff]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -3621,6 +3621,10 @@ function renderScheduleAttendance() {
   ]));
   const statusOptions = ["Asiste", "No asiste", "Llegada tarde", "Día libre"];
   const editable = canEditSchedule();
+  let apertura = 0;
+  let intermedio = 0;
+  let cierre = 0;
+  let libre = 0;
   tbody.innerHTML = staff.length ? staff.map((person) => {
     const attendance = attendanceByStaff.get(Number(person.id));
     const assignment = assignmentsByStaff.get(Number(person.id));
@@ -3628,9 +3632,20 @@ function renderScheduleAttendance() {
     const plannedShift = assignment?.is_day_off
       ? "Día libre"
       : shifts.get(Number(assignment?.shift_id)) || "Sin turno";
+    if (person.active) {
+      const shiftName = plannedShift.toLowerCase();
+      if (shiftName.includes("apertura")) apertura++;
+      else if (shiftName.includes("intermedio")) intermedio++;
+      else if (shiftName.includes("cierre")) cierre++;
+      else if (assignment?.is_day_off) libre++;
+    }
+    const shiftOptions = `<option value="">Sin asignar</option>
+      <option value="__LIBRE__" ${assignment?.is_day_off ? "selected" : ""}>Libre</option>
+      ${state.scheduleShifts.map((shift) => `<option value="${shift.id}" ${!assignment?.is_day_off && String(assignment?.shift_id) === String(shift.id) ? "selected" : ""}>${esc(shift.name)}</option>`).join("")}`;
     return `<tr data-attendance-staff="${esc(person.id)}">
       <td>${esc(person.full_name)}</td><td>${esc(stores.get(Number(person.store_id)) || "—")}</td>
-      <td>${esc(positions.get(Number(person.position_id)) || "—")}</td><td>${esc(plannedShift)}</td>
+      <td>${esc(positions.get(Number(person.position_id)) || "—")}</td>
+      <td><select class="sched-shift-select" data-assign-staff="${esc(person.id)}" data-assign-store="${esc(person.store_id)}" ${editable ? "" : "disabled"}>${shiftOptions}</select></td>
       <td><select class="attendance-select" data-attendance-status required ${editable ? "" : "disabled"}>
         <option value="">Selecciona</option>${statusOptions.map((status) =>
           `<option value="${status}" ${((attendance?.status || defaultStatus) === status) ? "selected" : ""}>${status}</option>`
@@ -3641,6 +3656,27 @@ function renderScheduleAttendance() {
       <td><button class="button button-soft" type="button" data-save-attendance ${editable ? "" : "disabled"}>Guardar</button></td>
     </tr>`;
   }).join("") : '<tr><td colspan="7">No hay personal activo en el alcance seleccionado.</td></tr>';
+  if ($("scheduleStaffTotal")) $("scheduleStaffTotal").textContent = String(staff.length);
+  if ($("scheduleAperturaCount")) $("scheduleAperturaCount").textContent = String(apertura);
+  if ($("scheduleIntermedioCount")) $("scheduleIntermedioCount").textContent = String(intermedio);
+  if ($("scheduleCierreLibreCount")) $("scheduleCierreLibreCount").textContent = `${cierre} / ${libre}`;
+  tbody.querySelectorAll("[data-assign-staff]").forEach((select) => {
+    select.addEventListener("change", async () => {
+      const staff_id = Number(select.dataset.assignStaff);
+      const store_id = Number(select.dataset.assignStore);
+      const work_date = $("scheduleViewDate")?.value || todayISO();
+      const is_day_off = select.value === "__LIBRE__";
+      const shift_id = select.value && !is_day_off ? Number(select.value) : null;
+      const { error } = await sb.from("schedule_assignments").upsert({
+        staff_id, store_id, work_date, shift_id, is_day_off,
+        updated_by: state.profile?.id || null,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "staff_id,work_date" });
+      if (error) return showToast(`Error asignando turno: ${error.message}`);
+      showToast("Turno actualizado.");
+      await loadScheduleModule();
+    });
+  });
 
   const roles = [
     { key: "inspector", title: "Inspectores", target: "inspector_target" },
@@ -3779,14 +3815,14 @@ function formatVisitDuration(enteredAt, exitedAt) {
 async function loadAdHocVisits() {
   const tbody = $("adhocVisitsTable");
   if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="7">Cargando visitas…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="8">Cargando visitas…</td></tr>';
   const { data, error } = await sb
     .from("ad_hoc_store_visits")
-    .select("id,store_id,visitor_type,visitor_name,reason,entered_at,exited_at,store:stores(name)")
+    .select("id,store_id,visitor_type,visitor_name,visitor_position,reason,entered_at,exited_at,store:stores(name)")
     .order("entered_at", { ascending: false })
     .limit(250);
   if (error) {
-    tbody.innerHTML = `<tr><td colspan="7">No se pudieron cargar las visitas: ${esc(error.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8">No se pudieron cargar las visitas: ${esc(error.message)}</td></tr>`;
     $("adhocVisitsMeta").textContent = "Aplica la migración pilot-comprehensive-updates.sql.";
     return;
   }
@@ -3804,11 +3840,11 @@ async function loadAdHocVisits() {
     const exited = visit.exited_at ? new Date(visit.exited_at) : null;
     const open = !exited;
     return `<tr><td>${visit.visitor_type === "director" ? "Directivo" : "Coordinador"}</td>
-      <td>${esc(visit.visitor_name)}</td><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td>
+      <td>${esc(visit.visitor_name)}</td><td>${esc(visit.visitor_position || "—")}</td><td>${esc(visit.store?.name || storeLabel(visit.store_id))}</td>
       <td>${esc(visit.reason)}</td><td>${entered.toLocaleString("es-VE")}</td>
       <td>${exited ? `${exited.toLocaleString("es-VE")} · ${formatVisitDuration(visit.entered_at, visit.exited_at)}` : `En tienda · <span data-adhoc-duration="${esc(visit.entered_at)}">${formatVisitDuration(visit.entered_at, null)}</span>`}</td>
       <td>${open ? `<button class="button button-soft" type="button" data-close-adhoc="${esc(visit.id)}">Registrar salida</button>` : "Cerrada"}</td></tr>`;
-  }).join("") : '<tr><td colspan="7">No hay visitas imprevistas registradas.</td></tr>';
+  }).join("") : '<tr><td colspan="8">No hay visitas imprevistas registradas.</td></tr>';
 }
 window.loadAdHocVisits = loadAdHocVisits;
 
@@ -4042,6 +4078,57 @@ async function loadUsers() {
         loadUsers();
       } catch (err) {
         showToast("Error: " + err.message);
+      }
+    });
+  });
+}
+
+async function loadPendingRegistrationRequests() {
+  const panel = $("pendingRegistrationsPanel");
+  const tbody = $("pendingRegistrationsTable");
+  if (!panel || !tbody || state.profile?.role !== "admin") return;
+  panel.hidden = false;
+  const { data, error } = await sb
+    .from("pending_registrations")
+    .select("user_id,username,full_name,identity_number,phone_number,employee_id,requested_at")
+    .eq("status", "pending")
+    .order("requested_at", { ascending: true });
+  if (error) {
+    tbody.innerHTML = `<tr><td colspan="7">No se pudieron cargar solicitudes: ${esc(error.message)}</td></tr>`;
+    return;
+  }
+  const roleOptions = ["operator", "supervisor", "coordinator", "cecom", "admin"]
+    .map((role) => `<option value="${role}">${esc(ROLE_LABELS[role] || role)}</option>`).join("");
+  tbody.innerHTML = (data || []).map((request) => `
+    <tr>
+      <td><strong>${esc(request.username)}</strong><br>${esc(request.full_name)}</td>
+      <td>${esc(request.identity_number)}<br>${esc(request.employee_id)}</td>
+      <td>${esc(request.phone_number)}</td>
+      <td><select data-pending-role="${esc(request.user_id)}">${roleOptions}</select></td>
+      <td><select data-pending-region="${esc(request.user_id)}"><option value="">Sin región</option>${state.regions.map((region) => `<option value="${region.id}">${esc(region.name)}</option>`).join("")}</select></td>
+      <td><select data-pending-store="${esc(request.user_id)}"><option value="">Sin tienda</option>${state.stores.map((store) => `<option value="${store.id}">${esc(store.name)}</option>`).join("")}</select></td>
+      <td><button class="button button-primary" type="button" data-approve-registration="${esc(request.user_id)}">Aprobar</button></td>
+    </tr>`).join("") || '<tr><td colspan="7">No hay solicitudes pendientes.</td></tr>';
+  tbody.querySelectorAll("[data-approve-registration]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const userId = button.dataset.approveRegistration;
+      const role = tbody.querySelector(`[data-pending-role="${CSS.escape(userId)}"]`)?.value;
+      const regionId = tbody.querySelector(`[data-pending-region="${CSS.escape(userId)}"]`)?.value || null;
+      const storeId = tbody.querySelector(`[data-pending-store="${CSS.escape(userId)}"]`)?.value || null;
+      button.disabled = true;
+      try {
+        const { error: approveError } = await sb.rpc("approve_pending_registration", {
+          p_user_id: userId,
+          p_role: role,
+          p_region_id: regionId ? Number(regionId) : null,
+          p_store_id: storeId ? Number(storeId) : null,
+        });
+        if (approveError) throw approveError;
+        showToast("Solicitud aprobada y perfil creado.");
+        await Promise.all([loadPendingRegistrationRequests(), loadUsers()]);
+      } catch (approveError) {
+        showToast(`No se pudo aprobar: ${approveError.message}`);
+        button.disabled = false;
       }
     });
   });
@@ -4757,16 +4844,99 @@ window.refreshAfluencia = async () => {
 
 let bootstrapping = false;
 
+function stopIdleSessionTimers() {
+  clearTimeout(state.idleWarningTimer);
+  clearTimeout(state.idleLogoutTimer);
+  state.idleWarningTimer = null;
+  state.idleLogoutTimer = null;
+}
+
+function resetIdleSessionTimers() {
+  if (!state.profile) return;
+  stopIdleSessionTimers();
+  $("idleWarningDialog")?.close();
+  const allowed = [5, 10, 15, 30];
+  const saved = Number(localStorage.getItem("rio_session_timeout_minutes") || 15);
+  const minutes = allowed.includes(saved) ? saved : 15;
+  const timeoutMs = minutes * 60 * 1000;
+  state.idleWarningTimer = setTimeout(() => {
+    $("idleWarningDialog")?.showModal();
+  }, Math.max(0, timeoutMs - 60 * 1000));
+  state.idleLogoutTimer = setTimeout(async () => {
+    stopIdleSessionTimers();
+    $("idleWarningDialog")?.close();
+    await sb.auth.signOut();
+    state.profile = null;
+    state.user = null;
+    $("loginError").textContent = "La sesión se cerró por inactividad.";
+    showAuthScreen("login");
+  }, timeoutMs);
+}
+
+function initializeIdleSession() {
+  const select = $("idleTimeoutSelect");
+  if (select) {
+    const saved = Number(localStorage.getItem("rio_session_timeout_minutes") || 15);
+    select.value = String([5, 10, 15, 30].includes(saved) ? saved : 15);
+    select.onchange = () => {
+      localStorage.setItem("rio_session_timeout_minutes", select.value);
+      resetIdleSessionTimers();
+    };
+  }
+  if (!state.idleActivityListenerBound) {
+    let lastPointerActivity = 0;
+    const activity = (event) => {
+      if (event.type === "pointermove" && Date.now() - lastPointerActivity < 5000) return;
+      if (event.type === "pointermove") lastPointerActivity = Date.now();
+      resetIdleSessionTimers();
+    };
+    ["pointerdown", "pointermove", "keydown", "scroll", "touchstart"].forEach((eventName) => {
+      document.addEventListener(eventName, activity, { passive: true });
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) resetIdleSessionTimers();
+    });
+    state.idleActivityListenerBound = true;
+  }
+  resetIdleSessionTimers();
+}
+
 function showAuthScreen(screen) {
   $("loginForm").hidden = screen !== "login";
+  $("registrationForm").hidden = screen !== "registration";
+  $("mfaForm").hidden = screen !== "mfa";
   $("passwordChangeForm").hidden = screen !== "password-change";
   $("authOverlay")?.classList.remove("hidden");
+}
+
+async function requireLoginMfa(session) {
+  if (!sb.auth.mfa?.listFactors || !sb.auth.mfa?.getAuthenticatorAssuranceLevel) return false;
+  const { data: factors, error: factorError } = await sb.auth.mfa.listFactors();
+  if (factorError) throw factorError;
+  const totpFactor = (factors?.totp || []).find((factor) => factor.status === "verified");
+  if (!totpFactor) return false;
+  const { data: assurance, error: assuranceError } =
+    await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assuranceError) throw assuranceError;
+  if (assurance?.currentLevel === "aal2" || assurance?.nextLevel !== "aal2") return false;
+  const { data: challenge, error: challengeError } = await sb.auth.mfa.challenge({
+    factorId: totpFactor.id,
+  });
+  if (challengeError) throw challengeError;
+  state.pendingMfaSession = session;
+  state.pendingTotpFactorId = totpFactor.id;
+  state.pendingMfaChallengeId = challenge.id;
+  $("mfaError").textContent = "";
+  showAuthScreen("mfa");
+  $("loginTotpCode").focus();
+  return true;
 }
 
 async function initializeAuthenticatedApp() {
   $("authOverlay")?.classList.add("hidden");
   applyRolePermissions();
   await loadCatalogs();
+  initializeIdleSession();
 
   if (state.profile.role === "inspector") {
     await loadReceptionModule();
@@ -4776,6 +4946,7 @@ async function initializeAuthenticatedApp() {
   await startUserPresenceHeartbeat();
   await Promise.all([
     loadUsers(),
+    loadPendingRegistrationRequests(),
     loadFuelLogs(),
     loadScheduleModule(),
     loadControlFinalModule(),
@@ -4805,11 +4976,14 @@ async function initializeAuthenticatedApp() {
   }
 }
 
-async function bootstrapSession(session) {
+async function bootstrapSession(session, skipMfa = false) {
   if (bootstrapping) return;
   bootstrapping = true;
   try {
     if (!session) {
+      stopIdleSessionTimers();
+      state.profile = null;
+      state.user = null;
       if (state.presenceHeartbeatTimer) {
         clearInterval(state.presenceHeartbeatTimer);
         state.presenceHeartbeatTimer = null;
@@ -4831,12 +5005,22 @@ async function bootstrapSession(session) {
       if ($("loginError")) {
         $("loginError").textContent = error
           ? `Error consultando perfil: ${error.message}`
-          : "Perfil inactivo o sin permisos.";
+          : session.user?.user_metadata?.registration_pending
+            ? "Tu solicitud está pendiente de aprobación por Administración."
+            : "Perfil inactivo o sin permisos.";
       }
       showAuthScreen("login");
       return;
     }
 
+    try {
+      if (!skipMfa && await requireLoginMfa(session)) return;
+    } catch (mfaError) {
+      $("loginError").textContent = `No se pudo verificar el segundo factor: ${mfaError.message}`;
+      await sb.auth.signOut();
+      showAuthScreen("login");
+      return;
+    }
     state.profile = profile;
     if (profile.must_change_password) {
       $("passwordChangeError").textContent = "";
@@ -4890,6 +5074,15 @@ function bindEvents() {
     populateScopedStoreFilters("receptionRegionFilter", "receptionStoreFilter");
   });
   $("receptionForm")?.addEventListener("submit", submitReceptionMovement);
+  if ($("receptionArrivalAt") && !$("receptionArrivalAt").value) {
+    $("receptionArrivalAt").value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
+      .toISOString().slice(0, 16);
+  }
+  $("receptionForm")?.querySelectorAll("input, select, textarea").forEach((field) => {
+    field.addEventListener("input", updateReceptionFormValidity);
+    field.addEventListener("change", updateReceptionFormValidity);
+  });
+  updateReceptionFormValidity();
   $("receptionQueueTable")?.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest("[data-reception-advance]");
@@ -5154,6 +5347,163 @@ function bindEvents() {
     await bootstrapSession(data.session);
   });
 
+  $("showRegistrationBtn")?.addEventListener("click", () => {
+    $("registrationError").textContent = "";
+    showAuthScreen("registration");
+  });
+  $("backToLoginBtn")?.addEventListener("click", () => showAuthScreen("login"));
+  $("registrationForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = $("registrationSubmit");
+    const errorEl = $("registrationError");
+    errorEl.textContent = "";
+    button.disabled = true;
+    button.textContent = "Enviando...";
+    try {
+      const { data, error } = await sb.functions.invoke("register-pending-user", {
+        body: {
+          username: $("registerUsername").value.trim(),
+          full_name: $("registerFullName").value.trim(),
+          identity_number: $("registerIdentity").value.trim(),
+          phone_number: $("registerPhone").value.trim(),
+          employee_id: $("registerEmployeeId").value.trim(),
+          password: $("registerPassword").value,
+        },
+      });
+      if (error) {
+        const details = data?.error || error.message;
+        throw new Error(details);
+      }
+      showToast(data?.message || "Solicitud enviada para aprobación.");
+      form.reset();
+      showAuthScreen("login");
+      $("loginError").textContent = "Solicitud pendiente de aprobación por Administración.";
+    } catch (error) {
+      errorEl.textContent = `No se pudo enviar la solicitud: ${error.message}`;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Enviar solicitud";
+    }
+  });
+
+  $("mfaForm")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = $("mfaSubmit");
+    const errorEl = $("mfaError");
+    const code = $("loginTotpCode").value.trim();
+    if (!/^\d{6}$/.test(code) || !state.pendingTotpFactorId || !state.pendingMfaChallengeId) {
+      errorEl.textContent = "Ingresa un código válido de 6 dígitos.";
+      return;
+    }
+    button.disabled = true;
+    try {
+      const { data, error } = await sb.auth.mfa.verify({
+        factorId: state.pendingTotpFactorId,
+        challengeId: state.pendingMfaChallengeId,
+        code,
+      });
+      if (error) throw error;
+      state.pendingMfaSession = null;
+      state.pendingTotpFactorId = null;
+      state.pendingMfaChallengeId = null;
+      await bootstrapSession(data.session, true);
+    } catch (error) {
+      errorEl.textContent = `Código no válido o vencido: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $("securitySettingsBtn")?.addEventListener("click", async () => {
+    $("securityStatus").textContent = "";
+    $("totpEnrollPanel").hidden = true;
+    $("securityDialog")?.showModal();
+    try {
+      const { data, error } = await sb.auth.mfa.listFactors();
+      if (error) throw error;
+      const hasVerifiedTotp = (data?.totp || []).some((factor) => factor.status === "verified");
+      $("enrollTotpBtn").disabled = hasVerifiedTotp;
+      $("enrollTotpBtn").textContent = hasVerifiedTotp
+        ? "Autenticación en dos pasos activada"
+        : "Configurar autenticación en dos pasos";
+    } catch (error) {
+      $("securityStatus").textContent = `No se pudo consultar la configuración TOTP: ${error.message}`;
+    }
+  });
+  $("enrollTotpBtn")?.addEventListener("click", async () => {
+    try {
+      const { data, error } = await sb.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: `Rio Gestion ${state.profile?.username || "cuenta"}`,
+      });
+      if (error) throw error;
+      state.pendingTotpFactorId = data.id;
+      $("totpSecret").value = data.totp.secret;
+      const qr = $("totpQrCode");
+      qr.replaceChildren();
+      const image = document.createElement("img");
+      image.alt = "Código QR para configurar autenticación TOTP";
+      image.src = data.totp.qr_code;
+      qr.append(image);
+      $("totpEnrollPanel").hidden = false;
+      $("securityStatus").textContent = "Escanea el código QR y escribe el código actual para confirmar.";
+    } catch (error) {
+      $("securityStatus").textContent = `No se pudo iniciar TOTP: ${error.message}`;
+    }
+  });
+  $("verifyTotpEnrollBtn")?.addEventListener("click", async () => {
+    const code = $("totpEnrollCode").value.trim();
+    if (!/^\d{6}$/.test(code) || !state.pendingTotpFactorId) {
+      $("securityStatus").textContent = "Ingresa el código actual de 6 dígitos.";
+      return;
+    }
+    try {
+      const { data: challenge, error: challengeError } = await sb.auth.mfa.challenge({
+        factorId: state.pendingTotpFactorId,
+      });
+      if (challengeError) throw challengeError;
+      const { error } = await sb.auth.mfa.verify({
+        factorId: state.pendingTotpFactorId,
+        challengeId: challenge.id,
+        code,
+      });
+      if (error) throw error;
+      state.pendingTotpFactorId = null;
+      $("totpEnrollPanel").hidden = true;
+      $("totpSecret").value = "";
+      $("securityStatus").textContent = "Autenticación en dos pasos activada.";
+      $("enrollTotpBtn").disabled = true;
+      $("enrollTotpBtn").textContent = "Autenticación en dos pasos activada";
+    } catch (error) {
+      $("securityStatus").textContent = `No se pudo verificar TOTP: ${error.message}`;
+    }
+  });
+  $("securityDialog")?.addEventListener("close", async () => {
+    $("totpSecret").value = "";
+    $("totpQrCode").replaceChildren();
+    $("totpEnrollPanel").hidden = true;
+    if (state.pendingTotpFactorId) {
+      try {
+        const { error } = await sb.auth.mfa.unenroll({ factorId: state.pendingTotpFactorId });
+        if (error) throw error;
+      } catch (error) {
+        console.error("No se pudo cancelar el factor TOTP pendiente:", error);
+        showToast(`No se pudo retirar el factor TOTP pendiente: ${error.message}`);
+      }
+      state.pendingTotpFactorId = null;
+    }
+  });
+  document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+    button.addEventListener("click", () => $(button.dataset.closeDialog)?.close());
+  });
+  $("keepSessionBtn")?.addEventListener("click", resetIdleSessionTimers);
+  $("idleLogoutBtn")?.addEventListener("click", async () => {
+    stopIdleSessionTimers();
+    $("idleWarningDialog")?.close();
+    await sb.auth.signOut();
+  });
+
   $("passwordChangeForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const password = $("firstLoginPassword").value;
@@ -5188,6 +5538,7 @@ function bindEvents() {
   });
 
   $("logoutBtn")?.addEventListener("click", async () => {
+    stopIdleSessionTimers();
     stopAlarmUI();
     if (state.alarmChannel) sb.removeChannel(state.alarmChannel);
     if (state.operationEventChannel) sb.removeChannel(state.operationEventChannel);
@@ -5446,6 +5797,18 @@ function bindEvents() {
   });
 
   $("refreshScheduleBtn")?.addEventListener("click", loadScheduleModule);
+  document.querySelectorAll("[data-schedule-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const attendance = button.dataset.scheduleTab === "attendance";
+      $("scheduleTemplatePanel").hidden = attendance;
+      $("scheduleAttendancePanel").hidden = !attendance;
+      document.querySelectorAll("[data-schedule-tab]").forEach((tab) => {
+        const active = tab === button;
+        tab.classList.toggle("active", active);
+        tab.setAttribute("aria-pressed", String(active));
+      });
+    });
+  });
   $("scheduleViewDate")?.addEventListener("change", loadScheduleModule);
   $("attendanceTable")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-save-attendance]");
@@ -5455,9 +5818,10 @@ function bindEvents() {
     event.preventDefault();
     const storeId = Number($("adhocVisitStore").value);
     const visitorName = $("adhocVisitorName").value.trim();
+    const visitorPosition = $("adhocVisitorPosition").value.trim();
     const reason = $("adhocVisitReason").value.trim();
-    if (!storeId || visitorName.length < 2 || reason.length < 2) {
-      return showToast("Completa visitante, tienda y motivo antes de registrar.");
+    if (!storeId || visitorName.length < 2 || visitorPosition.length < 2 || reason.length < 2) {
+      return showToast("Completa visitante, cargo, tienda y motivo antes de registrar.");
     }
     const button = $("adhocVisitForm").querySelector('[type="submit"]');
     button.disabled = true;
@@ -5465,6 +5829,7 @@ function bindEvents() {
       p_store_id: storeId,
       p_visitor_type: $("adhocVisitorType").value,
       p_visitor_name: visitorName,
+      p_visitor_position: visitorPosition,
       p_reason: reason,
     });
     button.disabled = false;
@@ -5805,8 +6170,6 @@ function bindEvents() {
     const store_id = Number($("staffStoreSelect")?.value || 0);
     const rawPos = $("staffPositionSelect")?.value || "";
     const position_id = rawPos && !String(rawPos).startsWith("def-") ? Number(rawPos) : null;
-    const rawShift = $("staffShiftSelect")?.value || "";
-    const work_date = $("scheduleViewDate")?.value || todayISO();
     if (!full_name || !store_id) return;
 
     const { data: createdStaff, error } = await sb
@@ -5815,23 +6178,6 @@ function bindEvents() {
       .select("id")
       .single();
     if (error) return showToast("Error agregando persona: " + error.message);
-
-    if (createdStaff?.id && rawShift) {
-      const is_day_off = rawShift === "__LIBRE__";
-      const shift_id = !is_day_off && !String(rawShift).startsWith("def-shift-") ? Number(rawShift) : null;
-      await sb.from("schedule_assignments").upsert(
-        {
-          staff_id: createdStaff.id,
-          store_id,
-          work_date,
-          shift_id,
-          is_day_off,
-          updated_by: state.profile?.id || null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "staff_id,work_date" }
-      );
-    }
 
     showToast(`${full_name} agregado al personal.`);
     $("staffFullName").value = "";
@@ -5951,12 +6297,29 @@ function bindEvents() {
     if (!container || !tpl) return;
 
     applyFormatMeta(tpl);
+    const consumptionTabs = $("consumptionSubtabs");
+    if (consumptionTabs) {
+      consumptionTabs.hidden = tpl.code !== "CON-REG";
+      consumptionTabs.querySelectorAll("[data-consumption-tab]").forEach((button) => {
+        const active = button.dataset.consumptionTab === state.consumptionSubmode;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+    }
 
     const schemaFields = parseSchema(tpl.schema_json);
+    const consumptionBreakage = tpl.code === "CON-REG" && state.consumptionSubmode === "breakage";
     const fields = tpl.code === "CLI-CNT"
       ? schemaFields.filter((field, index) => !isMidnightOptionalField(tpl.code, field, index, schemaFields.length)).slice(0, 4)
-      : schemaFields;
-    if (!fields.length) {
+      : tpl.code === "CON-REG"
+        ? schemaFields.filter((field) => {
+          const text = `${field.key || ""} ${field.label || ""}`.toLowerCase();
+          if (/gerente|gerencia/.test(text)) return false;
+          if (consumptionBreakage) return false;
+          return !/averiad|rotur/.test(text);
+        })
+        : schemaFields;
+    if (!fields.length && !consumptionBreakage) {
       container.innerHTML = '<p style="font-size:13px;color:#556b72;">Este formato no tiene campos configurados.</p>';
       return;
     }
@@ -6021,7 +6384,19 @@ function bindEvents() {
           </select>
         </label>`);
     }
-    const extraHtml = EXTRA_FIELDS_HTML[tpl.code];
+    if (tpl.code === "CON-REG" && !consumptionBreakage) {
+      const fieldNames = fields.map((field) => `${field.key || ""} ${field.label || ""}`.toLowerCase()).join(" ");
+      const missingMainFields = [
+        !/producto/.test(fieldNames) ? '<label class="field-label">PRODUCTO<input name="consumo_producto" required maxlength="160" /></label>' : "",
+        !/cantid|quantity/.test(fieldNames) ? '<label class="field-label">CANTIDAD<input name="consumo_cantidad" type="number" min="1" step="1" required /></label>' : "",
+        !/factura/.test(fieldNames) ? '<label class="field-label">NÚMERO DE FACTURA<input name="consumo_numero_factura" required maxlength="100" /></label>' : "",
+        !/colaborador/.test(fieldNames) ? '<label class="field-label">NOMBRE DEL COLABORADOR<input name="consumo_colaborador" required maxlength="160" /></label>' : "",
+      ].join("");
+      if (missingMainFields) container.insertAdjacentHTML("beforeend", missingMainFields);
+    }
+    const extraHtml = tpl.code === "CON-REG" && !consumptionBreakage
+      ? ""
+      : EXTRA_FIELDS_HTML[tpl.code];
     if (extraHtml) {
       container.insertAdjacentHTML(
         "beforeend",
@@ -6047,12 +6422,12 @@ function bindEvents() {
     "CON-REG": `
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px">
         <label class="field-label">¿PRODUCTO REINCIDENTE?<select id="conReincidente" name="con_reincidente"><option value="no">No</option><option value="si">Sí</option></select></label>
-        <label class="field-label">CAUSA DE AVERÍA<select id="conCausa" name="con_causa_averia"><option value="">Sin avería</option><option value="negligencia">Negligencia</option><option value="accidente">Accidente</option><option value="mala_maniobra">Mala maniobra</option></select></label>
+        <label class="field-label">PRODUCTO AVERIADO<input type="text" id="conProductoAveria" name="con_producto_averiado" maxlength="160" required /></label>
+        <label class="field-label">CANTIDAD AVERIADA<input type="number" id="conCantAveria" name="con_cantidad_averiada" min="1" step="1" required /></label>
+        <label class="field-label">CAUSA DE AVERÍA<select id="conCausa" name="con_causa_averia" required><option value="">Selecciona...</option><option value="negligencia">Negligencia</option><option value="accidente">Accidente</option><option value="mala_maniobra">Mala maniobra</option></select></label>
       </div>
       <label class="field-label" style="margin-top:10px">FOTO DEL PRODUCTO AVERIADO<input type="file" id="conFotoAveria" accept="image/*" capture="environment" data-foto-preview="conFotoPreview" /><div class="foto-preview-grid" id="conFotoPreview"></div></label>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:10px">
-        <label class="field-label">CANTIDAD AVERIADA<input type="number" id="conCantAveria" name="con_cantidad_averiada" min="0" step="1" /></label>
-        <label class="field-label">GERENCIA RESPONSABLE<input type="text" id="conGerencia" name="con_gerencia_responsable" maxlength="60" /></label>
         <label class="field-label"># AFECTADO<input type="text" id="conNumAfectado" name="con_numero_afectado" maxlength="30" /></label>
         <label class="field-label"># AJUSTE O FACTURA<input type="text" id="conNumAjuste" name="con_numero_ajuste_factura" maxlength="30" /></label>
       </div>`,
@@ -6375,6 +6750,15 @@ function bindEvents() {
   }
 
   function bindDynamicEvents() {
+    document.querySelectorAll("[data-consumption-tab]").forEach((button) => {
+      if (button.dataset.bound) return;
+      button.dataset.bound = "true";
+      button.addEventListener("click", () => {
+        state.consumptionSubmode = button.dataset.consumptionTab || "main";
+        const tpl = templatesCache.find((item) => item.code === "CON-REG");
+        if (tpl) renderFields(tpl);
+      });
+    });
     document.querySelectorAll('.nav-link[data-page="registros"][data-template]').forEach((btn) => {
       btn.addEventListener("click", async () => {
         const code = btn.dataset.template;
@@ -6414,6 +6798,11 @@ function bindEvents() {
           if (k === "countBlockSelect") continue;
           const num = Number(v);
           answers[k] = v !== "" && !Number.isNaN(num) && String(num) === String(v).trim() ? num : v;
+        }
+        if (tpl.code === "CON-REG") {
+          answers.con_record_type = state.consumptionSubmode === "breakage"
+            ? "averia_rotura"
+            : "consumo";
         }
         const actorFieldPattern =
           /operador|registrad[oa].*por|nombre.*(usuario|operador)|usuario.*(nombre|operador)/i;
@@ -6946,7 +7335,7 @@ sb.auth.onAuthStateChange((_event, session) => {
   }
   async function loadVisitPlanning() {
     const tbody = $("planTable");
-    if (!tbody || !state.profile || !["admin", "coordinator", "supervisor", "operator"].includes(state.profile.role)) return;
+    if (!tbody || !state.profile || !["admin", "coordinator"].includes(state.profile.role)) return;
     tbody.innerHTML = '<tr><td colspan="8">Cargando agenda…</td></tr>';
     const { data, error } = await sb
       .from("visit_plans")
@@ -7285,7 +7674,7 @@ sb.auth.onAuthStateChange((_event, session) => {
         const activePage = document.querySelector(".page.active")?.id;
         if (state.profile?.role === "supervisor" && activePage === "page-dashboard") loadSupervisorVisitAlert();
         if (["admin", "cecom", "gerente", "manager", "national_manager", "gerente_nacional"].includes(state.profile?.role) && activePage === "page-visitas-cecom") loadCecomVisitValidation();
-        if (["admin", "coordinator", "supervisor", "operator"].includes(state.profile?.role)) {
+        if (["admin", "coordinator"].includes(state.profile?.role)) {
           if (activePage === "page-panel-coordinador") loadCoordinatorVisitPanel();
           if (activePage === "page-planificacion") loadVisitPlanning();
         }

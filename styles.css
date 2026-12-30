@@ -780,3 +780,18 @@ tbody tr:hover td { background: color-mix(in srgb, var(--mint) 75%, #fff); }
   min-width:118px;
   white-space:nowrap;
 }
+.modal-dialog {
+  width: min(94vw, 560px);
+  max-height: 88vh;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+}
+.modal-dialog::backdrop { background: rgb(15 23 42 / 55%); }
+.modal-dialog > .panel { max-height: 88vh; overflow: auto; margin: 0; }
+.totp-qr { display: grid; place-items: center; padding: 12px; }
+.totp-qr img { width: min(240px, 70vw); height: auto; }
+.modal-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.invalid { border-color: #b42318 !important; box-shadow: 0 0 0 2px rgb(180 35 24 / 12%); }
