@@ -607,6 +607,23 @@ tbody tr:hover td { background: color-mix(in srgb, var(--mint) 75%, #fff); }
 .sidebar-group-label { margin:16px 10px 4px;font-size:9.5px;letter-spacing:.09em;color:#8fa3ae;font-weight:800;text-transform:uppercase;border-top:1px solid #edf1f0;padding-top:10px; }
 .sidebar-group-label:first-child { border-top:none;margin-top:4px; }
 
+.visit-supervisor-alert { margin: 0 0 18px; border-color: color-mix(in srgb, var(--teal) 35%, #d8e3e6); }
+.visit-supervisor-alert[hidden] { display: none; }
+.visit-supervisor-alert .panel-heading { align-items: center; }
+.visit-supervisor-alert .eyebrow { margin-bottom: 5px; }
+.visit-supervisor-alert h2 { margin: 0 0 6px; }
+.visit-supervisor-alert p { margin: 0; }
+.visit-workflow-message { color: #536b74; font-size: 12px; }
+.visit-task-form { display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:16px;align-items:end; }
+#planVisitRows textarea { min-width:220px;min-height:62px; }
+#planVisitRows select { min-width:120px; }
+#coordDailyTasks input,#coordDailyTasks textarea,#coordDailyTasks select { min-width:130px;width:100%;padding:8px;border:1px solid #d8e3e6;border-radius:7px; }
+#coordDailyTasks textarea { min-height:54px; }
+@media(max-width:760px) {
+  .visit-supervisor-alert .panel-heading { align-items:flex-start;flex-direction:column; }
+  .visit-supervisor-alert .button { width:100%; }
+}
+
 /* ── MEJORA GENERAL DE PARÁMETROS EN FORMULARIOS ────────────── */
 .field-label { display:flex;flex-direction:column;gap:4px;font-size:10px;font-weight:700;letter-spacing:.07em;color:#5f7380;text-transform:uppercase; }
 .field-label input, .field-label select, .field-label textarea {
@@ -646,3 +663,120 @@ tbody tr:hover td { background: color-mix(in srgb, var(--mint) 75%, #fff); }
 .actividades-table td { padding:8px 10px;border-bottom:1px solid #edf1f0;vertical-align:middle; }
 .actividades-table tbody tr:last-child td { border-bottom:none; }
 .actividades-table tbody tr:hover td { background:color-mix(in srgb,var(--mint) 50%,#fff); }
+
+.visit-planning-list { display:grid;gap:12px; }
+.visit-plan-entry {
+  display:grid;
+  grid-template-columns:minmax(150px,.75fr) minmax(180px,.9fr) minmax(260px,1.7fr) auto;
+  align-items:end;
+  gap:14px;
+  min-width:0;
+  padding:16px;
+  border:1px solid var(--line);
+  border-radius:14px;
+  background:#fff;
+  overflow:hidden;
+}
+.visit-plan-entry > *,
+.visit-plan-entry .field-label,
+.visit-plan-entry input,
+.visit-plan-entry select,
+.visit-plan-entry textarea {
+  min-width:0;
+  width:100%;
+  max-width:100%;
+}
+.visit-plan-entry textarea { overflow-wrap:anywhere; }
+.visit-plan-tasks-field textarea { min-height:94px; }
+.visit-supervisor-actions { display:flex;flex-wrap:wrap;gap:8px; }
+.notification-toggle { display:flex;align-items:center;gap:9px;margin:12px 0 16px;color:var(--ink);font-size:13px;font-weight:600; }
+.notification-toggle input { width:16px;height:16px;accent-color:var(--teal); }
+.notification-reminder-grid { display:grid;grid-template-columns:repeat(4,minmax(130px,1fr));gap:12px;max-width:760px; }
+.notification-push-note { margin:14px 0 0;color:var(--muted);font-size:12px;line-height:1.55; }
+.notification-center-list { display:grid;gap:10px; }
+.notification-center-item { padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#fff; }
+.notification-center-item.is-unread { border-left:4px solid var(--teal);background:var(--mint); }
+.notification-center-item strong { display:block;color:var(--deep);font-size:13px; }
+.notification-center-item p { margin:5px 0;color:var(--ink);font-size:12px; }
+.notification-center-item small { color:var(--muted);font-size:10px; }
+.nav-badge { min-width:19px;height:19px;display:inline-grid;place-items:center;margin-left:auto;padding:0 5px;border-radius:20px;background:#c84f43;color:#fff;font-size:10px;font-weight:700; }
+.count-block-controls { margin:14px 0; }
+.pilot-reset-dialog { width:min(520px,calc(100vw - 32px));padding:24px;border:0;border-radius:18px;box-shadow:0 20px 70px #102f3a55;color:var(--ink); }
+.pilot-reset-dialog::backdrop { background:#122d38a8; }
+.pilot-reset-dialog h2 { margin:0 0 9px;color:var(--deep); }
+.pilot-reset-dialog p { margin:0 0 18px;line-height:1.55; }
+.pilot-reset-actions { display:flex;justify-content:flex-end;gap:10px;margin-top:18px; }
+@media (max-width:900px) {
+  .visit-plan-entry { grid-template-columns:1fr 1fr; }
+  .visit-plan-tasks-field { grid-column:1/-1; }
+}
+@media (max-width:560px) {
+  .visit-plan-entry,.notification-reminder-grid { grid-template-columns:1fr; }
+  .visit-plan-tasks-field { grid-column:auto; }
+  .pilot-reset-actions { flex-direction:column-reverse; }
+  .pilot-reset-actions .button { width:100%; }
+}
+
+@media (max-width:760px) {
+  .topbar {
+    gap:8px;
+    padding-inline:10px;
+  }
+  .topbar .brand {
+    min-width:0;
+    gap:7px;
+  }
+  .topbar .brand .logo-rio-img {
+    width:auto;
+    height:30px;
+    max-width:52px;
+  }
+  .topbar .brand > span {
+    min-width:0;
+  }
+  .topbar .brand strong {
+    font-size:12px;
+    white-space:nowrap;
+  }
+  .topbar .brand small {
+    font-size:8px;
+    white-space:nowrap;
+  }
+  .topbar-right {
+    min-width:0;
+    gap:6px;
+  }
+  .topbar-right .clock-pill {
+    display:none;
+  }
+  #installAppBtn {
+    min-height:32px;
+    padding-inline:8px;
+    font-size:10px;
+  }
+  #page-dashboard .metric-grid:not(.cash-ops-metrics) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:10px;
+  }
+  #page-dashboard .cash-ops-metrics {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  #page-dashboard .metric-card {
+    min-width:0;
+  }
+  #page-dashboard .metric-label,
+  #page-dashboard .metric-card small {
+    overflow-wrap:anywhere;
+  }
+}
+
+@media (max-width:400px) {
+  #page-dashboard .metric-grid:not(.cash-ops-metrics) {
+    grid-template-columns:minmax(0,1fr);
+  }
+}
+
+#installAppBtn {
+  min-width:118px;
+  white-space:nowrap;
+}
